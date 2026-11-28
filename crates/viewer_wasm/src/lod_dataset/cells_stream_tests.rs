@@ -1,8 +1,8 @@
 //! R3 Task 9b2a: the px ladder of the cells path, streamed block by block (R3-Q19), with a
 //! strict recording `CellTarget` and a cell-level coverage oracle. The real-data tests need
 //! `belvedere-v8.oct` in `RENDER_DATA_DIR` (default `target/render-data`, see
-//! `cells_tests::render_data_dir`) and skip with a message without it, unless
-//! `R3_REQUIRE_REAL_DATA=1` makes the missing file a failure.
+//! `cells_tests::render_data_dir`) and fail without it, unless `R3_SKIP_REAL_DATA=1` turns the
+//! missing file into a printed `SKIP`.
 
 use super::cells::MAX_CELL_CUT_GAP;
 use super::cells_tests::{
@@ -1461,19 +1461,20 @@ struct Real {
 fn real_path(name: &str) -> Option<std::path::PathBuf> {
     let path = render_data_dir().join(name);
     if path.exists() {
-        Some(path)
-    } else {
-        assert!(
-            std::env::var("R3_REQUIRE_REAL_DATA").as_deref() != Ok("1"),
-            "R3_REQUIRE_REAL_DATA=1 but {} is missing",
-            path.display()
-        );
-        println!(
-            "SKIP: {} is missing (real-data test not run)",
-            path.display()
-        );
-        None
+        return Some(path);
     }
+    // A missing dataset is a failure unless the owner opted out explicitly, so a worktree without
+    // `target/render-data` cannot pass without having run these tests.
+    assert!(
+        std::env::var("R3_SKIP_REAL_DATA").as_deref() == Ok("1"),
+        "real data {} is missing: set RENDER_DATA_DIR or R3_SKIP_REAL_DATA=1",
+        path.display()
+    );
+    println!(
+        "SKIP: {} is missing (real-data test not run, R3_SKIP_REAL_DATA=1)",
+        path.display()
+    );
+    None
 }
 
 mod bench;

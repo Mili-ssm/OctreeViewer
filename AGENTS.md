@@ -7,7 +7,9 @@ leyendo el código; las reglas completas viven en [CONTRIBUTING](CONTRIBUTING.md
 
 - `scripts/check.sh` es el único punto de entrada de checks (tests, clippy nativo y wasm32,
   paridad wasm32/nativo, docs, enlaces, índices). Usa `--offline`; tarda minutos: ejecútalo en
-  segundo plano. `FUZZ_CHECK=0` y `CHECK_WASM_BINDINGS=0` omiten pasos que necesitan toolchains extra.
+  segundo plano. Un recurso ausente hace fallar; solo una exclusión explícita lo omite, y el resumen la
+  muestra como `skip`: `FUZZ_CHECK=0` (toolchain del fuzz), `CHECK_WASM_BINDINGS=0` (CLI `wasm-bindgen`,
+  que ausente o de otra versión falla) y `R3_SKIP_REAL_DATA=1` (datos de render de `viewer_wasm`).
   Desde un worktree sin `data/datasets/`, `FORMAT_PARITY_REAL_INPUT=<ruta del LAZ de Belvedere>` evita que
   se omita en silencio la paridad de bloques reales.
 - **Sin CI**: los checks se ejecutan solo en local; no añadir workflows de GitHub Actions (decisión del

@@ -24,7 +24,17 @@ Python, comprobación de enlaces (`scripts/check_docs_links.py`, excepciones en
 solo en local. No se añaden workflows de GitHub Actions; Actions solo ejecuta el despliegue gestionado de
 GitHub Pages de la demo (acciones de GitHub, gratis en un repositorio público; [ADR 0045](docs/adr/0045-demo-experimental-publica-antes-de-la-1-0.md)).
 
-`convert parity bindings` ejecuta los bindings reales de `viewer_wasm` (`wasm-bindgen`) en Node contra el CLI; se omite solo si la versión del CLI `wasm-bindgen` difiere de `Cargo.lock` o con `CHECK_WASM_BINDINGS=0`.
+`convert parity bindings` ejecuta los bindings reales de `viewer_wasm` (`wasm-bindgen`) en Node contra el CLI. Un CLI ausente o de otra versión que `Cargo.lock` **falla** (el mensaje da la versión encontrada y la esperada); solo `CHECK_WASM_BINDINGS=0` lo omite, y el resumen lo muestra como `skip`.
+
+Un recurso ausente hace fallar, salvo una variable de exclusión explícita por recurso que el resumen muestra como `skip`:
+
+| Variable | Recurso | Efecto |
+| --- | --- | --- |
+| `R3_SKIP_REAL_DATA=1` | Datos de render (`RENDER_DATA_DIR`, por defecto `target/render-data`) | Los tests de datos reales de `viewer_wasm` imprimen `SKIP` y pasan; sin la variable, un fichero ausente los hace fallar |
+| `CHECK_WASM_BINDINGS=0` | CLI `wasm-bindgen` | Omite `convert parity bindings` |
+| `FUZZ_CHECK=0` | Toolchain del fuzz | Omite `fuzz fmt` y `fuzz check` |
+
+`CHECK_ONLY=bindings scripts/check.sh` ejecuta solo la decisión de los bindings.
 
 No cubre: pruebas GPU ignoradas (requieren adaptador o Vulkan por software), probes de navegador
 (`*.browser.mjs`, requieren bindings recientes y orquestación) ni presentación visual. Para cambios en el host web, comprobar además con
