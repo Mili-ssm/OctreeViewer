@@ -1132,8 +1132,8 @@ mod tests {
 
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
-    #[ignore = "requires a native GPU or a software Vulkan adapter"]
-    fn rasterized_cube_edges_match_camera_projection_at_two_resolutions_and_distances() {
+    fn rasterized_cube_edges_match_camera_projection_at_two_resolutions_and_distances_on_an_adapter()
+     {
         let scene = crate::RenderScene::from_instances(vec![crate::InstanceRaw {
             center: [0.0; 3],
             size: 1.0,

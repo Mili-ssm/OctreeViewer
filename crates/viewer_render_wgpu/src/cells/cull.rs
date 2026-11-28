@@ -52,7 +52,7 @@
 //! 5. The fixed-function stages (the hardware `z / w`, snapping to the sub-pixel grid and the
 //!    interpolation across the triangle) are not specified by WebGPU or Vulkan (Rasterization,
 //!    "Basic Polygon Rasterization"); [`RASTER_U`] is an assumption, twice the 2.00 u measured on
-//!    RADV and llvmpipe by `depth_error_stays_within_the_derived_bound_at_worst_case_poses`, which also
+//!    RADV and llvmpipe by `depth_error_stays_within_the_derived_bound_at_worst_case_poses_on_an_adapter`, which also
 //!    checks the bound on the GPU at far, grazing and eye-near poses. `Depth32Float` stores the
 //!    fragment depth unquantized, so the Hi-Z holds it exactly.
 //!

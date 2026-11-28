@@ -424,14 +424,14 @@ fn check_partition(
 
 /// Contiguous chains: a node steps one level at a time (ADR 0053) through levels it stores.
 #[test]
-fn the_driver_in_cell_mode_partitions_the_view() {
+fn the_driver_in_cell_mode_partitions_the_view_on_an_adapter() {
     partitions_the_view(&[0, 1, 2, 3, 4, 5, 6], &[1, 2, 3, 4, 5]);
 }
 
 /// Gapped chains: nothing here builds the levels in between on demand, so each hop over a gap
 /// is a timeout hop (`STEP_WAIT_FRAMES`) and the view still settles and partitions.
 #[test]
-fn the_driver_in_cell_mode_partitions_the_view_over_gapped_chains() {
+fn the_driver_in_cell_mode_partitions_the_view_over_gapped_chains_on_an_adapter() {
     partitions_the_view(&[0, 2, 4, 6], &[1, 3, 5]);
 }
 
@@ -558,13 +558,13 @@ fn partitions_the_view(first: &[u8], second: &[u8]) {
 /// only once its D5 depth (>= `node_depth + 3`) is resident, and its cells away from the children
 /// stay at coarser depths. The partition must hold on every drawn frame, not only at rest.
 #[test]
-fn the_driver_in_cell_mode_partitions_a_parent_and_its_children() {
+fn the_driver_in_cell_mode_partitions_a_parent_and_its_children_on_an_adapter() {
     partitions_a_parent_and_its_children(&[0, 1, 2, 3, 4, 5], &[1, 2, 3, 4]);
 }
 
 /// The same over gapped chains, whose hops over a gap are timeout hops (ADR 0053).
 #[test]
-fn the_driver_in_cell_mode_partitions_a_parent_and_its_children_over_gapped_chains() {
+fn the_driver_in_cell_mode_partitions_a_parent_and_its_children_over_gapped_chains_on_an_adapter() {
     partitions_a_parent_and_its_children(&[0, 2, 3, 5], &[1, 2, 4]);
 }
 

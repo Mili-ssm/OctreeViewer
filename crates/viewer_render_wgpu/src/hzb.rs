@@ -800,7 +800,7 @@ mod tests {
     fn hzb_gpu_pipelines_validate_when_adapter_is_available() {
         pollster::block_on(async {
             let instance = wgpu::Instance::default();
-            let Ok(adapter) = instance
+            let adapter = instance
                 .request_adapter(&wgpu::RequestAdapterOptions {
                     power_preference: wgpu::PowerPreference::LowPower,
                     compatible_surface: None,
@@ -808,10 +808,8 @@ mod tests {
                     ..Default::default()
                 })
                 .await
-            else {
-                return;
-            };
-            let Ok((device, _queue)) = adapter
+                .expect("no GPU adapter (a software one is enough)");
+            let (device, _queue) = adapter
                 .request_device(&wgpu::DeviceDescriptor {
                     label: Some("octree-viewer-hzb-test-device"),
                     required_features: wgpu::Features::empty(),
@@ -821,9 +819,7 @@ mod tests {
                     ..Default::default()
                 })
                 .await
-            else {
-                return;
-            };
+                .expect("device request");
             let camera_buffer = device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("octree-viewer-hzb-test-camera"),
                 size: size_of::<super::ViewUniform>() as u64,
@@ -862,12 +858,12 @@ mod tests {
     }
 
     #[test]
-    fn hzb_culls_hidden_voxels_and_keeps_unoccluded_voxels() {
+    fn hzb_culls_hidden_voxels_and_keeps_unoccluded_voxels_on_an_adapter() {
         pollster::block_on(async {
             use wgpu::util::DeviceExt;
 
             let instance = wgpu::Instance::default();
-            let Ok(adapter) = instance
+            let adapter = instance
                 .request_adapter(&wgpu::RequestAdapterOptions {
                     power_preference: wgpu::PowerPreference::LowPower,
                     compatible_surface: None,
@@ -875,10 +871,8 @@ mod tests {
                     ..Default::default()
                 })
                 .await
-            else {
-                return;
-            };
-            let Ok((device, queue)) = adapter
+                .expect("no GPU adapter (a software one is enough)");
+            let (device, queue) = adapter
                 .request_device(&wgpu::DeviceDescriptor {
                     label: Some("octree-viewer-hzb-cull-test-device"),
                     required_features: wgpu::Features::empty(),
@@ -888,9 +882,7 @@ mod tests {
                     ..Default::default()
                 })
                 .await
-            else {
-                return;
-            };
+                .expect("device request");
             let uniform = super::ViewUniform {
                 matrix: [
                     [1.0, 0.0, 0.0, 0.0],
@@ -922,7 +914,7 @@ mod tests {
                     | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
-            let Some(mut hzb) = super::HzbResources::new(
+            let mut hzb = super::HzbResources::new(
                 &device,
                 &adapter,
                 &camera_buffer,
@@ -932,9 +924,8 @@ mod tests {
                 device.limits().max_texture_dimension_2d,
             )
             .await
-            .expect("HZB resource validation") else {
-                return;
-            };
+            .expect("HZB resource validation")
+            .expect("HZB is unsupported on this adapter");
             assert_eq!(
                 hzb.requested_buffer_bytes(),
                 size_of::<super::CullParams>() as u64
@@ -1056,13 +1047,13 @@ mod tests {
     /// Regression: the pyramid is padded to powers of two but holds depth 1:1 with pixels,
     /// so a non-power-of-two viewport must be looked up without rescaling.
     #[test]
-    fn hzb_lookup_matches_pixels_at_non_power_of_two_viewport() {
+    fn hzb_lookup_matches_pixels_at_non_power_of_two_viewport_on_an_adapter() {
         pollster::block_on(async {
             use wgpu::util::DeviceExt;
 
             const VIEWPORT: [u32; 2] = [1280, 720];
             let instance = wgpu::Instance::default();
-            let Ok(adapter) = instance
+            let adapter = instance
                 .request_adapter(&wgpu::RequestAdapterOptions {
                     power_preference: wgpu::PowerPreference::LowPower,
                     compatible_surface: None,
@@ -1070,10 +1061,8 @@ mod tests {
                     ..Default::default()
                 })
                 .await
-            else {
-                return;
-            };
-            let Ok((device, queue)) = adapter
+                .expect("no GPU adapter (a software one is enough)");
+            let (device, queue) = adapter
                 .request_device(&wgpu::DeviceDescriptor {
                     label: Some("octree-viewer-hzb-npot-test-device"),
                     required_features: wgpu::Features::empty(),
@@ -1083,9 +1072,7 @@ mod tests {
                     ..Default::default()
                 })
                 .await
-            else {
-                return;
-            };
+                .expect("device request");
             let uniform = super::ViewUniform {
                 matrix: [
                     [1.0, 0.0, 0.0, 0.0],
@@ -1117,7 +1104,7 @@ mod tests {
                     | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
-            let Some(mut hzb) = super::HzbResources::new(
+            let mut hzb = super::HzbResources::new(
                 &device,
                 &adapter,
                 &camera_buffer,
@@ -1127,9 +1114,8 @@ mod tests {
                 device.limits().max_texture_dimension_2d,
             )
             .await
-            .expect("HZB resource validation") else {
-                return;
-            };
+            .expect("HZB resource validation")
+            .expect("HZB is unsupported on this adapter");
             // Pixel x = 400 and x = 900 at y = 360; the occluder covers pixels x >= 600.
             let ndc_x = |pixel: f32| pixel / (VIEWPORT[0] as f32 / 2.0) - 1.0;
             let voxels = [400.0, 900.0].map(|pixel| crate::InstanceRaw {

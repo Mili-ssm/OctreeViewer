@@ -261,8 +261,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "requires a native GPU or a software Vulkan adapter"]
-    fn gpu_readback_contains_a_rendered_cube_with_unaligned_row_width() {
+    fn readback_contains_a_rendered_cube_with_unaligned_row_width_on_an_adapter() {
         let scene = RenderScene::from_instances(vec![crate::InstanceRaw {
             center: [0.0; 3],
             size: 1.0,

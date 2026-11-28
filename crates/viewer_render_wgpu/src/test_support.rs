@@ -12,6 +12,17 @@ use crate::{
     ViewProjection, VoxelBuildLimits,
 };
 
+/// For a test that only means something on a real (non-software) GPU and found none: passes
+/// printing `skipped`, unless `REQUIRE_REAL_GPU=1` makes the real GPU mandatory.
+#[cfg(test)]
+pub(crate) fn real_gpu_missing(what: &str) {
+    println!("# skipped: {what}");
+    assert!(
+        std::env::var("REQUIRE_REAL_GPU").as_deref() != Ok("1"),
+        "REQUIRE_REAL_GPU=1 but {what}"
+    );
+}
+
 pub const ORIGIN: [f64; 3] = [1000.0, -2000.0, 50.0];
 pub const SIDE: f64 = 64.0;
 pub const VIEWPORT: [u32; 2] = [800, 600];

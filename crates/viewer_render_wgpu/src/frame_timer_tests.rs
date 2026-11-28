@@ -104,11 +104,15 @@ impl Rig {
 fn rig() -> Option<(Rig, FrameTimer)> {
     let instance = wgpu::Instance::default();
     let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
+    assert!(
+        !adapters.is_empty(),
+        "no GPU adapter (a software one is enough)"
+    );
     let Some(adapter) = adapters.into_iter().find(|adapter| {
         adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY)
             && adapter.get_info().device_type != wgpu::DeviceType::Cpu
     }) else {
-        eprintln!("skipped: no real adapter offers timestamp-query");
+        crate::test_support::real_gpu_missing("no real adapter offers timestamp-query");
         return None;
     };
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
@@ -156,7 +160,7 @@ fn rig() -> Option<(Rig, FrameTimer)> {
 }
 
 #[test]
-fn a_disabled_timer_samples_nothing() {
+fn a_disabled_timer_samples_nothing_on_a_timestamp_adapter() {
     let Some((rig, mut timer)) = rig() else {
         return;
     };
@@ -167,7 +171,7 @@ fn a_disabled_timer_samples_nothing() {
 }
 
 #[test]
-fn heavy_frames_measure_longer_than_empty_ones() {
+fn heavy_frames_measure_longer_than_empty_ones_on_a_timestamp_adapter() {
     let Some((rig, mut timer)) = rig() else {
         return;
     };
@@ -193,7 +197,7 @@ fn heavy_frames_measure_longer_than_empty_ones() {
 }
 
 #[test]
-fn frames_in_flight_at_a_reset_are_dropped_not_counted() {
+fn frames_in_flight_at_a_reset_are_dropped_not_counted_on_a_timestamp_adapter() {
     let Some((rig, mut timer)) = rig() else {
         return;
     };
@@ -209,7 +213,7 @@ fn frames_in_flight_at_a_reset_are_dropped_not_counted() {
 }
 
 #[test]
-fn a_full_ring_drops_frames_and_counts_them() {
+fn a_full_ring_drops_frames_and_counts_them_on_a_timestamp_adapter() {
     let Some((rig, mut timer)) = rig() else {
         return;
     };

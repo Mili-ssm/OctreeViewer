@@ -962,7 +962,7 @@ fn gpu_decode_is_bit_identical_to_rust_on_every_adapter() {
     }
     let real = |a: &wgpu::Adapter| a.get_info().device_type != wgpu::DeviceType::Cpu;
     adapters.sort_by_key(|a| !real(a));
-    let mut real_ran = 0;
+    let (mut ran, mut real_ran) = (0, 0);
     for adapter in &adapters {
         let info = adapter.get_info();
         let label = format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type);
@@ -980,17 +980,15 @@ fn gpu_decode_is_bit_identical_to_rust_on_every_adapter() {
                     );
                 }
                 println!("# adapter {label}: {} slots bit-identical", instances.len());
+                ran += 1;
                 real_ran += usize::from(real(adapter));
             }
             Err(error) => println!("# adapter {label}: skipped ({error})"),
         }
     }
+    assert!(ran > 0, "no adapter ran the decode test");
     if real_ran == 0 {
-        println!("# no real adapter ran the decode test");
-        assert!(
-            std::env::var("CELL_PAGES_REQUIRE_GPU").as_deref() != Ok("1"),
-            "CELL_PAGES_REQUIRE_GPU=1 but no real adapter ran"
-        );
+        crate::test_support::real_gpu_missing("no real adapter ran the decode test");
     }
 }
 
