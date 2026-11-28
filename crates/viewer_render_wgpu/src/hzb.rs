@@ -808,7 +808,7 @@ mod tests {
                     ..Default::default()
                 })
                 .await
-                .expect("no GPU adapter (a software one is enough)");
+                .expect("no fallback (software) adapter: these tests request force_fallback_adapter, e.g. llvmpipe via Mesa");
             let (device, _queue) = adapter
                 .request_device(&wgpu::DeviceDescriptor {
                     label: Some("octree-viewer-hzb-test-device"),
@@ -871,7 +871,7 @@ mod tests {
                     ..Default::default()
                 })
                 .await
-                .expect("no GPU adapter (a software one is enough)");
+                .expect("no fallback (software) adapter: these tests request force_fallback_adapter, e.g. llvmpipe via Mesa");
             let (device, queue) = adapter
                 .request_device(&wgpu::DeviceDescriptor {
                     label: Some("octree-viewer-hzb-cull-test-device"),
@@ -1061,7 +1061,7 @@ mod tests {
                     ..Default::default()
                 })
                 .await
-                .expect("no GPU adapter (a software one is enough)");
+                .expect("no fallback (software) adapter: these tests request force_fallback_adapter, e.g. llvmpipe via Mesa");
             let (device, queue) = adapter
                 .request_device(&wgpu::DeviceDescriptor {
                     label: Some("octree-viewer-hzb-npot-test-device"),
