@@ -1,6 +1,6 @@
 # Refactorización de la suite de tests
 
-Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3
+Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3, 4
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -120,13 +120,13 @@ Fuera de alcance: arreglar #114 y decidir el estado de RF-22/RF-25 (trabajo de p
 **Interfaces:**
 - Produces: `fake_level(key, pages)` coloca las cajas de página dentro de los datos del nodo; `FakeGpu` identifica la página de un slot por un campo que el tope por datos no lee (o por el registro de subidas por slot). La tarea 5 consume esto.
 
-- [ ] **Step 1:** Recuento de referencia (features por defecto y `--all-features`) de `cargo test -p viewer_render_wgpu -p viewer_wasm --profile fast --offline -- --list`.
-- [ ] **Step 2:** Sacar la identidad de página de `box_max` a un campo o registro que no participe en el tope; `FakeGpu` compara esa identidad en lugar de las palabras `6..`.
-- [ ] **Step 3:** Test de mutación `fake_gpu_rejects_an_entry_that_points_at_another_page`: un rig que intercambia dos entradas de tabla hace fallar `FakeGpu` con «holds another page». Debe pasar antes y después del cambio de colocación.
-- [ ] **Step 4:** `fake_level` coloca las cajas donde están los datos del nodo; `uncapped_wish` **se conserva** en esta tarea.
-- [ ] **Step 5:** `cargo test -p viewer_render_wgpu --profile fast --offline --lib cells::` y `cargo test -p viewer_wasm --profile fast --offline --lib` (incluyen `cells/driver_tests.rs`, que usa `fake_level` y ya corre con tope, y los usuarios de `FakeGpu` en `viewer_wasm`) → PASS con el mismo recuento.
-- [ ] **Step 6 (criterio de parada):** si algún test de `driver_tests` o de `viewer_wasm` falla por el cambio, parar e informar (`BLOCKED — checkpoint`).
-- [ ] **Step 7:** Commit `test: keep fake page identity outside the page box and place fake pages at their data`.
+- [x] **Step 1:** Recuento de referencia (features por defecto y `--all-features`) de `cargo test -p viewer_render_wgpu -p viewer_wasm --profile fast --offline -- --list`.
+- [x] **Step 2:** Sacar la identidad de página de `box_max` a un campo o registro que no participe en el tope; `FakeGpu` compara esa identidad en lugar de las palabras `6..`.
+- [x] **Step 3:** Test de mutación `fake_gpu_rejects_an_entry_that_points_at_another_page`: un rig que intercambia dos entradas de tabla hace fallar `FakeGpu` con «holds another page». Debe pasar antes y después del cambio de colocación.
+- [x] **Step 4:** `fake_level` coloca las cajas donde están los datos del nodo; `uncapped_wish` **se conserva** en esta tarea.
+- [x] **Step 5:** `cargo test -p viewer_render_wgpu --profile fast --offline --lib cells::` y `cargo test -p viewer_wasm --profile fast --offline --lib` (incluyen `cells/driver_tests.rs`, que usa `fake_level` y ya corre con tope, y los usuarios de `FakeGpu` en `viewer_wasm`) → PASS con el mismo recuento.
+- [x] **Step 6 (criterio de parada):** si algún test de `driver_tests` o de `viewer_wasm` falla por el cambio, parar e informar (`BLOCKED — checkpoint`).
+- [x] **Step 7:** Commit `test: keep fake page identity outside the page box and place fake pages at their data`.
 
 ### Task 5: Pool tests exercise the shipped data-bound cap
 
