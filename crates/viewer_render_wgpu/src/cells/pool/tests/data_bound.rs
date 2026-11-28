@@ -106,7 +106,6 @@ fn the_data_bound_does_not_depend_on_the_levels_over_it() {
         let (key, frame) = (rig.pool.key(id, depth), rig.pool.frame);
         rig.pool.evict_resident(key, frame);
     }
-    rig.pool.uncapped_wish = false;
     rig.step(&cut, &zoom, BOUND_TARGET);
     assert!(
         rig.pool.bound_evaluations > evaluations,
@@ -135,7 +134,6 @@ fn a_level_arriving_inside_the_bound_can_lower_it_and_the_wishes_follow() {
     let (cut, zoom) = (ids(&CHILDREN), camera("zoom"));
     let id = NodeId::new(NEAR_NODE);
     let mut rig = bound_rig(NEAR_NODE, NEAR_POINT);
-    rig.pool.uncapped_wish = false;
     let before = rig.pool.data_bound(id).expect("bound");
     let coarse = rig.nodes[&id].buildable.0;
     assert!(coarse < before, "setup: {coarse} against {before}");
@@ -176,7 +174,6 @@ fn a_resident_level_with_no_page_in_view_bounds_the_node_at_its_own_depth() {
     // the view; return the bound and the finest wish of the node.
     let run = |resident: &[u8], unseen: &[u8]| {
         let mut rig = bound_rig(NEAR_NODE, FAR_POINT);
-        rig.pool.uncapped_wish = false;
         for depth in first..=last {
             let (key, frame) = (rig.pool.key(id, depth), rig.pool.frame);
             if !resident.contains(&depth) {
@@ -324,7 +321,6 @@ fn a_node_wishes_and_requests_no_depth_finer_than_its_data_bound() {
     // The eye node (its octants cross the eye plane and wish the finest depth) holds data only
     // on the far side: its bound is 5 and it wishes 7.
     let mut rig = bound_rig(NEAR_NODE, FAR_POINT);
-    rig.pool.uncapped_wish = false;
     let bound = rig.pool.data_bound(id).expect("a page in view");
     let top = rig.nodes[&id].buildable.1;
     assert!(
@@ -355,7 +351,6 @@ fn a_node_wishes_and_requests_no_depth_finer_than_its_data_bound() {
 fn at_a_fixed_pose_no_level_is_requested_twice_or_cancelled_more_than_twice() {
     let (cut, zoom) = (ids(&CHILDREN), camera("zoom"));
     let mut rig = Rig::new(octant_nodes(), 256, 64, 2);
-    rig.pool.uncapped_wish = false;
     let (mut requested, mut cancelled): (HashMap<LevelKey, u32>, HashMap<LevelKey, u32>) =
         Default::default();
     for _ in 0..200 {

@@ -47,14 +47,11 @@ impl Rig {
         budget_pages: u64,
         delay: u64,
     ) -> Self {
-        let mut pool = CellPool::new(PoolConfig {
+        let pool = CellPool::new(PoolConfig {
             capacity_pages,
             upload_budget_bytes: budget_pages * POOL_PAGE_BYTES,
             ..PoolConfig::default()
         });
-        // The fake pages span their node, which says little about where the data is: the tests that
-        // need the cap say so.
-        pool.uncapped_wish = true;
         Self {
             pool,
             gpu: FakeGpu::default(),

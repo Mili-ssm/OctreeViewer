@@ -1153,7 +1153,6 @@ fn cell_mode_fit_cap_reasons_about_the_depths_the_node_can_use() {
         origin: ORIGIN,
         depths: &depths,
         evaluations: Cell::new(0),
-        capped: true,
     };
     let cut_node = CellCutNode {
         bounds,
@@ -1397,7 +1396,11 @@ fn a_retained_frame_keeps_the_d5_depth_its_record_was_written_with() {
 }
 
 /// ADR 0054: the length minimum bounds the wanted depth, even for a leaf the eye is next to and
-/// whose source density is far finer.
+/// whose source density is far finer. The eyes are in the local frame, within 1e-3 of the node's
+/// minimum corner, and the camera is fitted to a box of that size so its LOD near depth is the
+/// floor (0.001): the octant the eye is in wants a depth finer than the minimum allows. The
+/// resident levels span the node, so the data bound of the pool reads them as evidence of data
+/// next to the eye.
 #[test]
 fn min_side_bounds_the_wanted_depth() {
     let min_side = 1e-4;
@@ -1405,23 +1408,52 @@ fn min_side_bounds_the_wanted_depth() {
     let finest_allowed = 19;
     assert!(SIDE / f64::from(1_u32 << finest_allowed) >= min_side);
     assert!(SIDE / f64::from(1_u32 << (finest_allowed + 1)) < min_side);
+    // The octant of the node's minimum corner: bit 0 is x, bit 1 is y, bit 2 is z.
+    let next_to_the_eye = 0;
     let mut nodes = root_node();
     nodes.get_mut(&NodeId::new(1)).unwrap().buildable = (3, 25);
     for cap in [None, Some(min_side)] {
         let mut rig = Rig::new(nodes.clone(), 64, 16, 1);
         rig.pool.set_min_side(cap);
-        for eye in [
-            [ORIGIN[0] + 20.0, ORIGIN[1] + 30.0, ORIGIN[2] + 10.0],
-            [ORIGIN[0] - 0.01, ORIGIN[1] + 30.0, ORIGIN[2] + 10.0],
-        ] {
-            let mut cam = camera("fit");
-            assert!(cam.set_pose(eye, [ORIGIN[0] + 32.0, ORIGIN[1] + 32.0, ORIGIN[2] + 32.0]));
+        // One eye just inside the face x = 0 of the node, one just outside it.
+        for eye in [[0.0005, 0.0005, 0.0005], [-0.0005, 0.0005, 0.0005]] {
+            let mut cam = OrbitCamera::default();
+            assert!(cam.fit(
+                crate::SceneBounds {
+                    min: [0.0; 3],
+                    max: [0.001; 3],
+                },
+                VIEWPORT
+            ));
+            assert!(cam.set_pose(eye, [0.01, 0.0005, 0.0005]));
+            // Setup: the node's pages are inside the view frustum (near and far planes
+            // included), so the data bound reads them: a view that misses them bounds the node at
+            // the depth of its coarsest level instead.
+            let level = fake_level_in(
+                rig.pool.key(NodeId::new(1), 3),
+                1,
+                nodes[&NodeId::new(1)].bounds,
+            );
+            assert!(
+                nearest_occupied_depth(&view(&cam), &grid(), ORIGIN, 3, &level.pages).is_some(),
+                "setup: the eye {eye:?} sees none of the node"
+            );
             let plan = rig.run(12, &ids(&[1]), &cam, 4.0);
-            for wanted in plan.entries[0].wanted.iter().flatten() {
-                match cap {
-                    Some(_) => assert!(*wanted <= finest_allowed, "wanted {wanted}"),
-                    None => assert!(*wanted > finest_allowed, "setup: uncapped wanted {wanted}"),
+            let wanted = &plan.entries[0].wanted;
+            if cap.is_some() {
+                for wanted in wanted.iter().flatten() {
+                    assert!(*wanted <= finest_allowed, "wanted {wanted}");
                 }
+            } else {
+                let bound = rig.pool.data_bound(NodeId::new(1));
+                assert!(
+                    bound > Some(finest_allowed),
+                    "setup: the data bound {bound:?} must not cap the uncapped wish"
+                );
+                assert!(
+                    wanted[next_to_the_eye].is_some_and(|wanted| wanted > finest_allowed),
+                    "setup: uncapped wanted {wanted:?}"
+                );
             }
         }
     }

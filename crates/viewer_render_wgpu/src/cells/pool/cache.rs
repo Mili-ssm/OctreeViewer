@@ -42,8 +42,6 @@ pub(super) struct Ctx<'a> {
     pub(super) origin: [f64; 3],
     pub(super) depths: &'a FastMap<NodeId, NodeDepths>,
     pub(super) evaluations: Cell<u32>,
-    /// Caps the wish at the data bound (always, outside tests).
-    pub(super) capped: bool,
 }
 
 impl Ctx<'_> {
@@ -58,8 +56,8 @@ impl Ctx<'_> {
         let entry = &self.depths[&id];
         let wish = entry.depths[octant].min(data.buildable.1);
         match entry.hi_d {
-            Some(bound) if self.capped => wish.min(bound.max(entry.far.0)),
-            _ => wish,
+            Some(bound) => wish.min(bound.max(entry.far.0)),
+            None => wish,
         }
     }
 

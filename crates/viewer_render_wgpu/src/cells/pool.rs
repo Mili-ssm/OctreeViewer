@@ -602,10 +602,6 @@ pub struct CellPool {
     /// Test-only: data bounds computed from a resident level's page boxes.
     #[cfg(test)]
     bound_evaluations: u32,
-    /// Test-only: the wish is not capped at the data bound. The fake levels span their whole node
-    /// (or sit at the grid corner), which is no evidence about where the data is.
-    #[cfg(test)]
-    uncapped_wish: bool,
     last_pose: Option<Pose>,
     depth_key: Option<ViewKey>,
     wanted_memo: Option<WantedMemo>,
@@ -702,8 +698,6 @@ impl CellPool {
             depths: FastMap::default(),
             #[cfg(test)]
             bound_evaluations: 0,
-            #[cfg(test)]
-            uncapped_wish: false,
             last_pose: None,
             depth_key: None,
             wanted_memo: None,
