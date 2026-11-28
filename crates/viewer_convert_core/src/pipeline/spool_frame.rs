@@ -47,19 +47,35 @@ fn grow(buffer: &mut Vec<u8>, len: usize) {
     }
 }
 
+/// Records per transpose tile: a tile of interleaved records stays in L1 while every plane
+/// passes over it.
+const TRANSPOSE_TILE_RECORDS: usize = 64;
+
 /// Copies between record-interleaved and plane order; `src` and `dst` have the same length.
+/// Tiled and plane-major with iterator zips, so the hot loops carry no per-byte bounds checks.
 fn transpose(src: &[u8], dst: &mut [u8], record_bytes: usize, to_planes: bool) {
     let count = src.len() / record_bytes;
-    for record in 0..count {
+    let mut first = 0;
+    while first < count {
+        let tile = TRANSPOSE_TILE_RECORDS.min(count - first);
+        let records = first * record_bytes..(first + tile) * record_bytes;
         for plane in 0..record_bytes {
-            let interleaved = record * record_bytes + plane;
-            let planar = plane * count + record;
+            let planar = plane * count + first..plane * count + first + tile;
             if to_planes {
-                dst[planar] = src[interleaved];
+                let column = &mut dst[planar];
+                let tile_src = &src[records.clone()];
+                for (out, record) in column.iter_mut().zip(tile_src.chunks_exact(record_bytes)) {
+                    *out = record[plane];
+                }
             } else {
-                dst[interleaved] = src[planar];
+                let column = &src[planar];
+                let tile_dst = &mut dst[records.clone()];
+                for (record, byte) in tile_dst.chunks_exact_mut(record_bytes).zip(column) {
+                    record[plane] = *byte;
+                }
             }
         }
+        first += tile;
     }
 }
 
