@@ -1,5 +1,5 @@
 // Dedicated-worker integration probe; requires rebuilt pkg assets and browser WebGPU.
-import init, { WasmVoxelViewer } from "../../../pkg/viewer_wasm.js";
+import init, { WasmVoxelViewer } from "../../../../pkg/viewer_wasm.js";
 
 function assert(condition, message) {
     if (!condition) throw new Error(message);
@@ -10,8 +10,8 @@ self.onmessage = async () => {
     try {
         await init();
         viewer = await WasmVoxelViewer.createOffscreen(new OffscreenCanvas(640, 480), 0.6);
-        const coordinates = await fetch(new URL("../sample-small.oct", import.meta.url)).then(r => r.blob());
-        const attributes = await fetch(new URL("../sample-small.octattrs", import.meta.url)).then(r => r.blob());
+        const coordinates = await fetch(new URL("../../sample-small.oct", import.meta.url)).then(r => r.blob());
+        const attributes = await fetch(new URL("../../sample-small.octattrs", import.meta.url)).then(r => r.blob());
         const finish = (pixels = 4) => {
             for (let attempt = 0; attempt < 20; attempt += 1) {
                 const stats = viewer.updateLod(pixels);

@@ -1,5 +1,5 @@
 // Real WebGPU regression: resident fine construction fails, coarse fallback remains visible.
-import init, { WasmVoxelViewer } from "../../../pkg/viewer_wasm.js";
+import init, { WasmVoxelViewer } from "../../../../pkg/viewer_wasm.js";
 
 function assert(condition, message) {
     if (!condition) throw new Error(message);

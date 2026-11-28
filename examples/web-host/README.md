@@ -23,7 +23,7 @@ in the side panel, press **Convert to .oct**, then open the result. Converted fi
 
 The built-in sample button opens `sample-v8.oct`, a final `V8` file drawn by the cells path. The demo
 sample always uses the latest stable format ([ADR 0047](../../docs/adr/0047-v5-heredado-hasta-v8.md)).
-`sample-small.oct` (`V8`, 4,096 points) backs the `*.browser.mjs` tests.
+`sample-small.oct` (`V8`, 4,096 points) backs the `tests/browser/*.browser.mjs` probes.
 
 `?url=FILE.oct` opens a file over HTTP and needs a server with **HTTP Range and CORS**; python's
 `http.server` does not support Range. Locally use
@@ -196,7 +196,7 @@ XYZ/RGB/typed-attribute and visual evidence (historical, for a retired format). 
 current headless captures still require investigation. Older Bunny/Outer Banks Chrome captures
 do not certify the current build. See [web measurements](../../docs/records/benchmarks/WEB_PERFORMANCE_BENCH.md).
 For a small independent presentation/picking diagnostic, serve the repository and open
-[`tests/presentation.html`](tests/presentation.html). The left canvas must be red and the right
+[`tests/browser/presentation.html`](tests/browser/presentation.html). The left canvas must be red and the right
 must show the RGB sample. `window.presentationResults` records a one-pixel GPU readback,
 direct/indirect frames, a center pick in dataset coordinates, an out-of-bounds miss and recentering.
 Readback/counters alone do not certify presentation: inspect or capture both canvases. The clear
@@ -495,7 +495,7 @@ settings. Names/sizes describe inputs, not cryptographic content identity.
 The default `sample.*` carries typed intensity (`u16`, 0–64,428) and classification (`u8`, 0–3).
 
 Majadas RGB pairing completed three Firefox runs with the same final geometry counters and a
-visibly colored capture. `tests/lod-attributes.browser.mjs` checks the typed `sample-small` fixture by default;
+visibly colored capture. `tests/browser/lod-attributes.browser.mjs` checks the typed `sample-small` fixture by default;
 create it as a module Worker and post one message. Optionally supply coordinate/attribute Blobs,
 `modes` and an `incompatibleAttributes` Blob. It validates complete refinement, matching geometry
 counts, invalid-column rejection and retention after failed sidecar attachment. It requires

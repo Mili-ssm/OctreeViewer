@@ -39,7 +39,7 @@ Un recurso ausente hace fallar, salvo una variable de exclusión explícita por 
 `CHECK_ONLY=bindings` o `CHECK_ONLY=real-blocks` con `scripts/check.sh` ejecuta solo esa decisión; cualquier otro valor falla con `unknown CHECK_ONLY value`.
 
 No cubre: pruebas GPU ignoradas (requieren adaptador o Vulkan por software), probes de navegador
-(`*.browser.mjs`, requieren bindings recientes y orquestación) ni presentación visual. Para cambios en el host web, comprobar además con
+(`tests/browser/*.browser.mjs`, requieren bindings recientes y orquestación) ni presentación visual. Para cambios en el host web, comprobar además con
 Playwright los flujos afectados, consola y escritorio/móvil. Readback nativo no es evidencia de
 presentación en todos los navegadores. Borrar de `target/` conversiones y temporales que ya no
 hagan falta; conservar informes y muestras que documenten resultados.

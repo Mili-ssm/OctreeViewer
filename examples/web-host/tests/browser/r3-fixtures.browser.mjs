@@ -4,7 +4,7 @@
 // wasm-bindgen --target web --out-dir target/r3-fixtures/pkg target/wasm32-unknown-unknown/debug/viewer_wasm.wasm
 // Serve the repository root, then import this module in a browser and call probe().
 // No GPU adapter or rendering is required.
-import init, { WasmAsyncFormatReader, WasmVoxelViewer } from '../../../target/r3-fixtures/pkg/viewer_wasm.js';
+import init, { WasmAsyncFormatReader, WasmVoxelViewer } from '../../../../target/r3-fixtures/pkg/viewer_wasm.js';
 
 function assert(condition, message) {
     if (!condition) throw new Error(message);

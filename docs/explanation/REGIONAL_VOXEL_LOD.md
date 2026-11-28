@@ -78,7 +78,7 @@ bindings y paquete local. Los tests del host sin cambios conservan la validació
 [migración anterior](../records/archive/RENDERER_DEPENDENCIES.md); esta entrega añade comprobación de sintaxis del
 nuevo probe, sin atribuirle una nueva pasada de todas las suites JS/Python.
 
-[Probe WebGPU](../../examples/web-host/tests/lod-regions.browser.mjs), ejecutado con Playwright MCP:
+[Probe WebGPU](../../examples/web-host/tests/browser/lod-regions.browser.mjs), ejecutado con Playwright MCP:
 parent fallback y tres vóxeles en el corte mixto, reconstrucción tras resize, llegada del hijo,
 cuatro vóxeles y cobertura completa. La cámara explícita permite comprobar la rama fina incluso
 cuando el escalonado sigue en 16 px esperando bloques. Tras llegar el hijo se invalida la cámara
