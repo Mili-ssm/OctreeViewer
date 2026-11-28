@@ -11,7 +11,7 @@
   stays testable without a GPU.
 - Every dependency edge between workspace crates is in ALLOWED_EDGES, so a new
   edge is a deliberate change; stale entries fail.
-- At most MAX_INLINE_TEST_MODULES files under `crates/` and `tools/` hold an inline
+- At most MAX_INLINE_TEST_FILES files under `crates/` and `tools/` hold an inline
   `mod tests {`; new unit tests go in a sibling `x_tests.rs`.
 - `crates/viewer_core/Cargo.toml` declares no `laz` dependency: the LAS preflight
   lives in viewer_convert_core (ADR 0062), so viewer_core stays free of the decoder.
@@ -33,7 +33,7 @@ import sys
 MAX_ALLOWED_PATHS = 15
 # Files with an inline `mod tests {`. Ratchet: it only goes down; move a block to a sibling
 # `x_tests.rs` and lower the number, never raise it.
-MAX_INLINE_TEST_MODULES = 48
+MAX_INLINE_TEST_FILES = 48
 INLINE_TESTS_RE = re.compile(r"\bmod tests\s*\{")
 PATH_RE = re.compile(r'#\[path\s*=\s*"([^"]+)"\s*\]')
 
@@ -189,10 +189,10 @@ def check_inline_tests(files, errors):
     inline = [f for f in files
               if f.startswith(("crates/", "tools/"))
               and any(INLINE_TESTS_RE.search(line) for _, line in code_lines(f))]
-    if len(inline) > MAX_INLINE_TEST_MODULES:
+    if len(inline) > MAX_INLINE_TEST_FILES:
         errors.append(
             f"scripts/check_layout.py: {len(inline)} files hold an inline `mod tests {{` "
-            f"(max {MAX_INLINE_TEST_MODULES}); put new unit tests in a sibling `x_tests.rs`")
+            f"(max {MAX_INLINE_TEST_FILES}); put new unit tests in a sibling `x_tests.rs`")
 
 
 def check_viewer_core_has_no_laz(errors):

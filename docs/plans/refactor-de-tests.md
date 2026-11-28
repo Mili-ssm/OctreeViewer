@@ -182,7 +182,7 @@ Fuera de alcance: arreglar #114 y decidir el estado de RF-22/RF-25 (trabajo de p
 - Modify: los cinco mayores con `mod tests {` en línea: `viewer_render_wgpu/src/camera.rs`, `viewer_render_wgpu/src/hzb.rs`, `viewer_convert_core/src/pipeline/hybrid/store.rs`, `viewer_convert/src/file_spool_store.rs`, `viewer_wasm/src/block_loading.rs`
 - Create: sus hermanos `*_tests.rs`
 
-- [ ] **Step 1:** `check_inline_tests` cuenta los ficheros de `crates/` y `tools/` con `mod tests {` y falla si superan `MAX_INLINE_TEST_MODULES` (el recuento tras esta tarea, con un comentario: solo baja).
+- [ ] **Step 1:** `check_inline_tests` cuenta los ficheros de `crates/` y `tools/` con `mod tests {` y falla si superan `MAX_INLINE_TEST_FILES` (el recuento tras esta tarea, con un comentario: solo baja).
 - [ ] **Step 2:** Partir los cinco ficheros por script: el bloque pasa a `x_tests.rs` con `#[cfg(test)] #[path = "x_tests.rs"] mod tests;`; el diff del bloque movido solo cambia la indentación.
 - [ ] **Step 3:** Si los hermanos `_tests.rs` cuentan contra `MAX_ALLOWED_PATHS` (`check_layout.py:31`), informar en lugar de subir el límite.
 - [ ] **Step 4:** `python3 scripts/check_layout.py` → OK; `cargo test --workspace --profile fast --offline` → mismo recuento que antes, PASS.
