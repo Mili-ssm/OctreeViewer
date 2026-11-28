@@ -1,6 +1,6 @@
 # Refactorización de la suite de tests
 
-Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3, 4, 5, 6
+Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3, 4, 5, 6, 7
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -167,13 +167,13 @@ Fuera de alcance: arreglar #114 y decidir el estado de RF-22/RF-25 (trabajo de p
 **Interfaces:**
 - Produces: token de nombre `adapter` en la ruta de todo test que pide adaptador; variable `REQUIRE_REAL_GPU=1` (sustituye a `CELL_POOL_REQUIRE_GPU` y `CELL_PAGES_REQUIRE_GPU`). La tarea 11 los documenta.
 
-- [ ] **Step 1:** Todo test que pide un adaptador, sea cual sea, **falla** si no hay ninguno (como `for_each_adapter` con `assert!(ran > 0)`); los `else { return; }` de `hzb.rs` y similares pasan a ese criterio.
-- [ ] **Step 2:** Los que solo valen con GPU real (`frame_timer_tests.rs`, la parte `real_ran` de `render_tests.rs:131-137` y de `pages_tests.rs:987-993`) siguen pasando con solo un adaptador software, imprimiendo `skipped`, salvo con `REQUIRE_REAL_GPU=1`, que los vuelve obligatorios.
-- [ ] **Step 3:** Renombrar los tests sin el token para que todos lleven `adapter` (muchos ya terminan en `_on_every_adapter`).
-- [ ] **Step 4:** Simular una máquina sin adaptadores y anotar cómo (p. ej. `VK_ICD_FILENAMES=/nonexistent` junto con desactivar GL/EGL; `render_tests.rs:100-104` usa `Backends::all()`, así que hay que comprobar que de verdad no queda ninguno con un test que liste adaptadores). Sin `--skip`: fallan exactamente los tests con el token. Con `-- --skip adapter`: PASS. Si no se consigue simular la ausencia, parar e informar: no se acepta el paso sin esa prueba.
-- [ ] **Step 5:** `AGENTS.md:15`: el gate sí ejecuta tests de GPU y exige un adaptador (software vale); no cubre presentación ni probes de navegador.
-- [ ] **Step 6:** `cargo test -p viewer_render_wgpu --profile fast --offline` (con la GPU de la máquina) → PASS; `REQUIRE_REAL_GPU=1` → PASS en la máquina del propietario (Radeon 880M).
-- [ ] **Step 7:** Commit `test: adapter tests fail without an adapter and are selectable by name`.
+- [x] **Step 1:** Todo test que pide un adaptador, sea cual sea, **falla** si no hay ninguno (como `for_each_adapter` con `assert!(ran > 0)`); los `else { return; }` de `hzb.rs` y similares pasan a ese criterio.
+- [x] **Step 2:** Los que solo valen con GPU real (`frame_timer_tests.rs`, la parte `real_ran` de `render_tests.rs:131-137` y de `pages_tests.rs:987-993`) siguen pasando con solo un adaptador software, imprimiendo `skipped`, salvo con `REQUIRE_REAL_GPU=1`, que los vuelve obligatorios.
+- [x] **Step 3:** Renombrar los tests sin el token para que todos lleven `adapter` (muchos ya terminan en `_on_every_adapter`).
+- [x] **Step 4:** Simular una máquina sin adaptadores y anotar cómo (p. ej. `VK_ICD_FILENAMES=/nonexistent` junto con desactivar GL/EGL; `render_tests.rs:100-104` usa `Backends::all()`, así que hay que comprobar que de verdad no queda ninguno con un test que liste adaptadores). Sin `--skip`: fallan exactamente los tests con el token. Con `-- --skip adapter`: PASS. Si no se consigue simular la ausencia, parar e informar: no se acepta el paso sin esa prueba.
+- [x] **Step 5:** `AGENTS.md:15`: el gate sí ejecuta tests de GPU y exige un adaptador (software vale); no cubre presentación ni probes de navegador.
+- [x] **Step 6:** `cargo test -p viewer_render_wgpu --profile fast --offline` (con la GPU de la máquina) → PASS; `REQUIRE_REAL_GPU=1` → PASS en la máquina del propietario (Radeon 880M).
+- [x] **Step 7:** Commit `test: adapter tests fail without an adapter and are selectable by name`.
 
 ### Task 8: Move inline test modules out, with a ratchet
 
