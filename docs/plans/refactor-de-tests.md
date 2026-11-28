@@ -1,6 +1,6 @@
 # Refactorización de la suite de tests
 
-Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3, 4
+Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3, 4, 5
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -137,13 +137,13 @@ Fuera de alcance: arreglar #114 y decidir el estado de RF-22/RF-25 (trabajo de p
 **Interfaces:**
 - Consumes: `fake_level_in(key, pages, bounds)` de la tarea 4 (cajas de página sobre el nodo; `fake_level` sigue en la esquina para `driver_tests`). Produces: `CellPool` sin `uncapped_wish`.
 
-- [ ] **Step 1 (ensayo):** poner el rig a `uncapped_wish = false` y ejecutar `cargo test -p viewer_render_wgpu --profile fast --offline --lib cells::`; clasificar cada fallo en (a) fixture, (b) test que depende de verdad del plan sin tope, (c) otro; tabla en el informe.
-- [ ] **Step 2 (punto de control):** algún fallo (b) o (c), o más de 20 de tipo (a) → parar e informar con la tabla.
-- [ ] **Step 3:** Quitar el campo, sus asignaciones y la rama `#[cfg(test)]` de `plan.rs`. Los tests de `data_bound.rs` que preparaban sin tope y lo activaban a mitad reescriben su preparación para llegar al mismo estado con el tope activo; cada uno conserva sus aserciones (comparar el diff de las líneas `assert`).
-- [ ] **Step 4:** Mismos comandos que la tarea 4, paso 5 → PASS con el mismo recuento.
-- [ ] **Step 5:** Probar que el tope se prueba: saltarse temporalmente el tope en `Ctx::depth` (`cells/pool/cache.rs`) → fallan tests de `data_bound.rs` con mensajes del tope; restaurar.
-- [ ] **Step 6:** «Convenciones» de `CONTRIBUTING.md`: el código de producción no lleva interruptores de comportamiento `#[cfg(test)]` (solo accesores de lectura); un fixture que necesita otro comportamiento cambia sus datos.
-- [ ] **Step 7:** Commit `test: drop the test-only uncapped pool plan`.
+- [x] **Step 1 (ensayo):** poner el rig a `uncapped_wish = false` y ejecutar `cargo test -p viewer_render_wgpu --profile fast --offline --lib cells::`; clasificar cada fallo en (a) fixture, (b) test que depende de verdad del plan sin tope, (c) otro; tabla en el informe.
+- [x] **Step 2 (punto de control):** algún fallo (b) o (c), o más de 20 de tipo (a) → parar e informar con la tabla.
+- [x] **Step 3:** Quitar el campo, sus asignaciones y la rama `#[cfg(test)]` de `plan.rs`. Los tests de `data_bound.rs` que preparaban sin tope y lo activaban a mitad reescriben su preparación para llegar al mismo estado con el tope activo; cada uno conserva sus aserciones (comparar el diff de las líneas `assert`).
+- [x] **Step 4:** Mismos comandos que la tarea 4, paso 5 → PASS con el mismo recuento.
+- [x] **Step 5:** Probar que el tope se prueba: saltarse temporalmente el tope en `Ctx::depth` (`cells/pool/cache.rs`) → fallan tests de `data_bound.rs` con mensajes del tope; restaurar.
+- [x] **Step 6:** «Convenciones» de `CONTRIBUTING.md`: el código de producción no lleva interruptores de comportamiento `#[cfg(test)]` (solo accesores de lectura); un fixture que necesita otro comportamiento cambia sus datos.
+- [x] **Step 7:** Commit `test: drop the test-only uncapped pool plan`.
 
 ### Task 6: Close functional gaps found by the audit
 
