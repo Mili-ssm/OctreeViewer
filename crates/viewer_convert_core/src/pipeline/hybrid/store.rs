@@ -8,8 +8,9 @@
 //!
 //! A spool is a list of RAM segments that doubles from `SEGMENT_MIN_BYTES` to
 //! `SEGMENT_MAX_BYTES`; closing trims the last one. The RAM budget compares the sum of segment
-//! capacities, not payload. Readers pin their spool (`delete` fails while one is alive) and copy
-//! at most one I/O buffer per `read`, so no tier ever materialises a whole extent.
+//! capacities, not payload. Readers pin their spool (`delete` fails while one is alive) and decode
+//! one frame (at most `MAX_FRAME_RECORDS` records) per reader, so no tier ever materialises a
+//! whole extent.
 //!
 //! When the retained RAM exceeds the budget, whole spools are spilled to pages (see
 //! `Inner::spill_over_budget`). A spilled spool that is still open keeps a RAM tail of exactly
@@ -29,9 +30,7 @@ use super::{
 use crate::{
     error::ConvertError,
     pipeline::{
-        spool_frame::{
-            FrameReader, INDEX_STRIDE_FRAMES, MAX_FRAME_RECORDS, ReadAt, encode_frame, index_start,
-        },
+        spool_frame::{FrameEncoder, FrameReader, ReadAt, index_start},
         spool_store::{
             LedgerTotals, Phase, SPOOL_IO_BUFFER_BYTES, SpoolAccounting, SpoolExtent, SpoolId,
             SpoolStore, entry_in, lifecycle_error, lock,
@@ -83,6 +82,10 @@ struct Segment {
     start: u64,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent lifecycle flags (framed, spilled, hinted, failed), each read on its own"
+)]
 struct Spool {
     phase: Phase,
     /// RAM segments; for a spilled spool only its tail (a single page-sized segment).
@@ -107,6 +110,8 @@ struct Spool {
     retained_hint: bool,
     rank_hint: Option<u32>,
     closed_seq: u64,
+    /// An append failed midway: the spool can only be deleted.
+    failed: bool,
 }
 
 impl Spool {
@@ -128,7 +133,21 @@ impl Spool {
             retained_hint: false,
             rank_hint: None,
             closed_seq: 0,
+            failed: false,
         }
+    }
+}
+
+/// Refuses every use of a spool whose append failed, whatever its phase.
+fn ensure_sound(
+    spools: &HashMap<SpoolId, Spool>,
+    id: SpoolId,
+    operation: &str,
+) -> Result<(), ConvertError> {
+    if spools.get(&id).is_some_and(|spool| spool.failed) {
+        Err(lifecycle_error(id, operation, "an earlier write failed"))
+    } else {
+        Ok(())
     }
 }
 
@@ -146,7 +165,7 @@ struct State {
     physical_written: u64,
     live_physical: u64,
     peak_physical: u64,
-    /// Scratch for the frames of one append.
+    /// Scratch for the frames of one append; bounded by one encode batch plus one frame.
     encoded: Vec<u8>,
     ram_retained: u64,
     ram_peak: u64,
@@ -655,6 +674,7 @@ impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> SpoolStore for HybridS
     fn append(&self, id: SpoolId, bytes: &[u8]) -> Result<(), ConvertError> {
         let mut guard = lock(&self.inner.state);
         let state = &mut *guard;
+        ensure_sound(&state.spools, id, "append")?;
         let spool = entry_in(&mut state.spools, id, "append", Phase::Open, |s| s.phase)?;
         let added = bytes.len() as u64;
         spool
@@ -670,38 +690,29 @@ impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> SpoolStore for HybridS
             state.count_logical(bytes.len());
             return Ok(());
         }
-        let record_bytes = spool.record_bytes;
-        let mut carry = std::mem::take(&mut spool.carry);
-        let data = if carry.is_empty() {
-            bytes
-        } else {
-            carry.extend_from_slice(bytes);
-            &carry
+        let logical = spool.logical_len - spool.carry.len() as u64;
+        let mut encoder = FrameEncoder {
+            record_bytes: spool.record_bytes,
+            carry: std::mem::take(&mut spool.carry),
+            logical,
+            stored: spool.stored_len,
+            frames: spool.frames,
+            index: Vec::new(),
         };
-        let (body, tail) = data.split_at(data.len() - data.len() % record_bytes);
-        let mut logical = spool.logical_len - (data.len() - bytes.len()) as u64;
-        let mut frames = spool.frames;
-        let mut index = Vec::new();
-        let mut encoded = std::mem::take(&mut state.encoded);
-        encoded.clear();
-        let stored = spool.stored_len;
-        for chunk in body.chunks(MAX_FRAME_RECORDS * record_bytes) {
-            if frames.is_multiple_of(INDEX_STRIDE_FRAMES) {
-                index.push((logical, stored + encoded.len() as u64));
-            }
-            encode_frame(chunk, record_bytes, &mut encoded);
-            logical += chunk.len() as u64;
-            frames += 1;
-        }
-        let tail = tail.to_vec();
-        let result = self.inner.append_stored(state, id, &encoded);
-        state.encoded = encoded;
-        // The entry is updated only after the write, so a failure leaves nothing half counted.
-        result?;
+        let mut out = std::mem::take(&mut state.encoded);
+        let result = encoder.append(bytes, &mut out, |piece| {
+            self.inner.append_stored(state, id, piece)
+        });
+        state.encoded = out;
         let spool = state.spools.get_mut(&id).expect("spool exists");
-        spool.carry = tail;
-        spool.frames = frames;
-        spool.sparse_index.extend(index);
+        if let Err(error) = result {
+            // Part of the frames may be stored: the spool can only be deleted.
+            spool.failed = true;
+            return Err(error);
+        }
+        spool.carry = encoder.carry;
+        spool.frames = encoder.frames;
+        spool.sparse_index.extend(encoder.index);
         spool.logical_len += added;
         state.count_logical(bytes.len());
         Ok(())
@@ -710,6 +721,7 @@ impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> SpoolStore for HybridS
     fn close(&self, id: SpoolId) -> Result<(), ConvertError> {
         let mut guard = lock(&self.inner.state);
         let state = &mut *guard;
+        ensure_sound(&state.spools, id, "close")?;
         let spool = entry_in(&mut state.spools, id, "close", Phase::Open, |s| s.phase)?;
         if !spool.carry.is_empty() {
             return Err(lifecycle_error(
@@ -743,6 +755,7 @@ impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> SpoolStore for HybridS
 
     fn reader(&self, id: SpoolId, extent: SpoolExtent) -> Result<Self::Reader, ConvertError> {
         let mut state = lock(&self.inner.state);
+        ensure_sound(&state.spools, id, "read")?;
         let spool = entry_in(&mut state.spools, id, "read", Phase::Closed, |s| s.phase)?;
         let end = extent
             .offset
@@ -770,6 +783,14 @@ impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> SpoolStore for HybridS
     fn delete(&self, id: SpoolId) -> Result<(), ConvertError> {
         let mut guard = lock(&self.inner.state);
         let state = &mut *guard;
+        // A spool whose append failed never closes; it can still be deleted.
+        if let Some(spool) = state
+            .spools
+            .get_mut(&id)
+            .filter(|s| s.failed && s.phase == Phase::Open)
+        {
+            spool.phase = Phase::Closed;
+        }
         let spool = entry_in(&mut state.spools, id, "delete", Phase::Closed, |s| s.phase)?;
         if spool.pins > 0 {
             return Err(lifecycle_error(id, "delete", "spool has a live reader"));
@@ -1304,6 +1325,35 @@ mod tests {
         store.append(SpoolId(99), &[1]).unwrap();
         assert!(is_spilled(&store, 1));
         assert_eq!(read_all(&mut store.reader(id, extent).unwrap()), input);
+    }
+
+    #[test]
+    fn a_failed_append_poisons_the_spool_and_delete_releases_it() {
+        let store = spilling_store(0, 1, Some(100_000), 256 * 1024, 1 << 30);
+        let id = SpoolId(1);
+        store.create(id, 1).unwrap();
+        // The spill that fails is triggered by a segment allocation partway through an append.
+        let error = (0..10)
+            .find_map(|seed| store.append(id, &noise(100_000, seed)).err())
+            .expect("the page quota is exhausted within 1 MB");
+        let ConvertError::Io(error) = error else {
+            panic!("expected an I/O error");
+        };
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+        let extent = SpoolExtent { offset: 0, len: 0 };
+        for message in [
+            store.append(id, b"x").unwrap_err().to_string(),
+            store.close(id).unwrap_err().to_string(),
+            store.reader(id, extent).err().unwrap().to_string(),
+        ] {
+            assert!(message.contains("earlier write failed"), "{message}");
+        }
+        store.delete(id).unwrap();
+        assert_eq!((store.live_ids(), store.segment_count()), (0, 0));
+        let stats = store.stats();
+        assert_eq!((stats.pages_in_use, stats.ram_retained_bytes), (0, 0));
+        assert_eq!(stats.live_payload_bytes, 0);
+        assert_eq!(store.inner.ram.segment_count(), 0);
     }
 
     #[test]

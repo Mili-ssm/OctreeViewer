@@ -152,6 +152,89 @@ fn decode_into(
 /// spools; readers walk at most 63 headers from the nearest entry.
 pub const INDEX_STRIDE_FRAMES: u64 = 64;
 
+/// Encoded frames are handed to the sink in pieces of about this size (one frame over it at most).
+pub const ENCODE_BATCH_BYTES: usize = 1 << 20;
+
+/// The append side of a framed spool, shared by every store: joins the carry of a partial record
+/// with the new bytes, cuts frames of at most `MAX_FRAME_RECORDS` records, records a sparse-index
+/// entry every `INDEX_STRIDE_FRAMES` frames and flushes the encoded bytes in bounded pieces, so
+/// the encode buffer does not grow with the size of an append.
+///
+/// A store builds one from the spool's state for each append and commits the fields back when
+/// `append` succeeds; after an error the spool state is inconsistent and the store must refuse it.
+pub struct FrameEncoder {
+    pub record_bytes: usize,
+    /// Bytes that do not yet fill a record.
+    pub carry: Vec<u8>,
+    /// Logical offset where the next frame starts (the carry follows it).
+    pub logical: u64,
+    /// Stored offset where the next frame starts.
+    pub stored: u64,
+    pub frames: u64,
+    /// New `(logical, stored)` index entries of this append.
+    pub index: Vec<(u64, u64)>,
+}
+
+impl FrameEncoder {
+    /// Encodes `bytes` after the carry into `out` (a scratch buffer, left empty) and passes it to
+    /// `sink` whenever it holds `ENCODE_BATCH_BYTES` or at the end.
+    pub fn append<E>(
+        &mut self,
+        bytes: &[u8],
+        out: &mut Vec<u8>,
+        mut sink: impl FnMut(&[u8]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let record_bytes = self.record_bytes;
+        out.clear();
+        let mut rest = bytes;
+        if !self.carry.is_empty() {
+            let whole = (self.carry.len() + rest.len()) / record_bytes * record_bytes;
+            if whole == 0 {
+                self.carry.extend_from_slice(rest);
+                return Ok(());
+            }
+            // The first frame joins the carry with the head of `bytes`.
+            let take = whole.min(MAX_FRAME_RECORDS * record_bytes) - self.carry.len();
+            let mut joined = std::mem::take(&mut self.carry);
+            joined.extend_from_slice(&rest[..take]);
+            rest = &rest[take..];
+            self.encode(&joined, out, &mut sink)?;
+        }
+        let body = rest.len() - rest.len() % record_bytes;
+        for chunk in rest[..body].chunks(MAX_FRAME_RECORDS * record_bytes) {
+            self.encode(chunk, out, &mut sink)?;
+        }
+        self.carry = rest[body..].to_vec();
+        if !out.is_empty() {
+            sink(out)?;
+            self.stored += out.len() as u64;
+            out.clear();
+        }
+        Ok(())
+    }
+
+    fn encode<E>(
+        &mut self,
+        chunk: &[u8],
+        out: &mut Vec<u8>,
+        sink: &mut impl FnMut(&[u8]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        if self.frames.is_multiple_of(INDEX_STRIDE_FRAMES) {
+            self.index
+                .push((self.logical, self.stored + out.len() as u64));
+        }
+        encode_frame(chunk, self.record_bytes, out);
+        self.logical += chunk.len() as u64;
+        self.frames += 1;
+        if out.len() >= ENCODE_BATCH_BYTES {
+            sink(out)?;
+            self.stored += out.len() as u64;
+            out.clear();
+        }
+        Ok(())
+    }
+}
+
 /// The `(logical, physical)` start of the frame at or before logical `offset` in a sparse index
 /// holding the start of frames 0, 64, 128, ...; `(0, 0)` while the index is empty.
 pub fn index_start(index: &[(u64, u64)], offset: u64) -> (u64, u64) {
@@ -309,6 +392,106 @@ mod tests {
             data.extend_from_slice(&record);
         }
         data
+    }
+
+    /// The append logic every store used before it was shared: whole append joined with the carry,
+    /// chunked per append, one buffer for the append.
+    fn reference_append(
+        carry: &mut Vec<u8>,
+        bytes: &[u8],
+        record_bytes: usize,
+        frames: &mut u64,
+        logical: &mut u64,
+        out: &mut Vec<u8>,
+        index: &mut Vec<(u64, u64)>,
+    ) {
+        carry.extend_from_slice(bytes);
+        let whole = carry.len() - carry.len() % record_bytes;
+        let data = std::mem::take(carry);
+        for chunk in data[..whole].chunks(MAX_FRAME_RECORDS * record_bytes) {
+            if frames.is_multiple_of(INDEX_STRIDE_FRAMES) {
+                index.push((*logical, out.len() as u64));
+            }
+            encode_frame(chunk, record_bytes, out);
+            *logical += chunk.len() as u64;
+            *frames += 1;
+        }
+        *carry = data[whole..].to_vec();
+    }
+
+    #[test]
+    fn the_encoder_writes_the_same_frames_and_index_for_any_append_split() {
+        let record_bytes = 13;
+        let data = structured(MAX_FRAME_RECORDS * 140 + 9, record_bytes);
+        let mut rng = Lcg(99);
+        let (mut carry, mut frames, mut logical) = (Vec::new(), 0, 0);
+        let (mut expected, mut expected_index) = (Vec::new(), Vec::new());
+        let mut encoder = FrameEncoder {
+            record_bytes,
+            carry: Vec::new(),
+            logical: 0,
+            stored: 0,
+            frames: 0,
+            index: Vec::new(),
+        };
+        let (mut actual, mut scratch) = (Vec::new(), Vec::new());
+        let mut largest_piece = 0;
+        let mut rest = &data[..];
+        while !rest.is_empty() {
+            // Mostly small appends, sometimes several frames, so carries and batches both occur.
+            let len = match rng.next() % 8 {
+                0 => rng.next() as usize % (MAX_FRAME_RECORDS * record_bytes * 40),
+                _ => rng.next() as usize % 50_000,
+            }
+            .min(rest.len());
+            let (bytes, tail) = rest.split_at(len);
+            rest = tail;
+            reference_append(
+                &mut carry,
+                bytes,
+                record_bytes,
+                &mut frames,
+                &mut logical,
+                &mut expected,
+                &mut expected_index,
+            );
+            encoder
+                .append(bytes, &mut scratch, |piece| {
+                    largest_piece = largest_piece.max(piece.len());
+                    actual.extend_from_slice(piece);
+                    Ok::<_, io::Error>(())
+                })
+                .unwrap();
+            assert!(scratch.is_empty());
+        }
+        assert_eq!(actual, expected);
+        assert_eq!(encoder.carry, carry);
+        assert_eq!((encoder.frames, encoder.logical), (frames, logical));
+        assert_eq!(encoder.stored, actual.len() as u64);
+        // The reference stamps stored offsets relative to its own buffer, which is the whole stream.
+        assert_eq!(encoder.index, expected_index);
+        assert!(encoder.index.len() >= 2);
+        assert!(largest_piece < ENCODE_BATCH_BYTES + FRAME_HEADER_BYTES + MAX_FRAME_RECORDS * 13);
+    }
+
+    #[test]
+    fn a_sink_error_stops_the_encoder_and_is_returned() {
+        let mut encoder = FrameEncoder {
+            record_bytes: 13,
+            carry: Vec::new(),
+            logical: 0,
+            stored: 0,
+            frames: 0,
+            index: Vec::new(),
+        };
+        let data = structured(MAX_FRAME_RECORDS * 300, 13);
+        let mut calls = 0;
+        let result = encoder.append(&data, &mut Vec::new(), |_| {
+            calls += 1;
+            Err(io::Error::other("full"))
+        });
+        assert_eq!(result.unwrap_err().to_string(), "full");
+        assert_eq!(calls, 1);
     }
 
     fn decode(frame: &[u8], record_bytes: usize) -> io::Result<Vec<u8>> {

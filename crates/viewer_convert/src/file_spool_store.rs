@@ -19,12 +19,7 @@ use viewer_convert_core::pipeline::spool_store::{
     SpoolStore, entry_in, lifecycle_error, lock,
 };
 
-use viewer_convert_core::pipeline::spool_frame::{
-    FrameReader, INDEX_STRIDE_FRAMES, MAX_FRAME_RECORDS, ReadAt, encode_frame, index_start,
-};
-
-/// Encoded frames are written in batches of about this size.
-const WRITE_BATCH_BYTES: usize = 1 << 20;
+use viewer_convert_core::pipeline::spool_frame::{FrameEncoder, FrameReader, ReadAt, index_start};
 
 thread_local! {
     static ENCODED: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
@@ -92,57 +87,28 @@ struct FramedAppend {
 }
 
 fn write_frames(path: &Path, cursor: FrameCursor, bytes: &[u8]) -> io::Result<FramedAppend> {
-    let FrameCursor {
-        first,
-        record_bytes,
-        mut carry,
-        mut logical,
-        mut physical,
-        mut frames,
-    } = cursor;
-    let joined;
-    let data = if carry.is_empty() {
-        bytes
-    } else {
-        carry.extend_from_slice(bytes);
-        joined = carry;
-        &joined
-    };
-    let (body, tail) = data.split_at(data.len() - data.len() % record_bytes);
-    let mut index = Vec::new();
     let mut options = OpenOptions::new();
     options.write(true);
-    if first {
+    if cursor.first {
         options.create_new(true);
     } else {
         options.append(true);
     }
     let mut file = options.open(path)?;
-    ENCODED.with_borrow_mut(|out| {
-        out.clear();
-        for chunk in body.chunks(MAX_FRAME_RECORDS * record_bytes) {
-            if frames.is_multiple_of(INDEX_STRIDE_FRAMES) {
-                index.push((logical, physical + out.len() as u64));
-            }
-            encode_frame(chunk, record_bytes, out);
-            logical += chunk.len() as u64;
-            frames += 1;
-            if out.len() >= WRITE_BATCH_BYTES {
-                file.write_all(out)?;
-                physical += out.len() as u64;
-                out.clear();
-            }
-        }
-        file.write_all(out)?;
-        physical += out.len() as u64;
-        out.clear();
-        Ok::<_, io::Error>(())
-    })?;
+    let mut encoder = FrameEncoder {
+        record_bytes: cursor.record_bytes,
+        carry: cursor.carry,
+        logical: cursor.logical,
+        stored: cursor.physical,
+        frames: cursor.frames,
+        index: Vec::new(),
+    };
+    ENCODED.with_borrow_mut(|out| encoder.append(bytes, out, |piece| file.write_all(piece)))?;
     Ok(FramedAppend {
-        carry: tail.to_vec(),
-        physical,
-        frames,
-        index,
+        carry: encoder.carry,
+        physical: encoder.stored,
+        frames: encoder.frames,
+        index: encoder.index,
     })
 }
 
@@ -465,7 +431,7 @@ impl SpoolAccounting for FileSpoolStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use viewer_convert_core::pipeline::spool_frame::FrameHeader;
+    use viewer_convert_core::pipeline::spool_frame::{FrameHeader, MAX_FRAME_RECORDS};
 
     fn message(result: Result<impl Sized, ConvertError>) -> String {
         result.err().expect("the call must be rejected").to_string()
