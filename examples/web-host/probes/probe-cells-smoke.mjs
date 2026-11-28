@@ -85,9 +85,9 @@ const settledNow = (lod, poseApplied = true) => poseApplied
     && lod.cutApply === "applied" && lod.cutDigestAtRest != null;
 const reachedNow = (lod, poseApplied = true) => settledNow(lod, poseApplied)
     && lod.poolNodesWithoutLevel === 0 && lod.poolCoarsened === 0 && lod.cpuCoarsened === 0 && lod.gpuCoarsened === 0 && lod.poolStages === 0;
-const statsOf = lod => Object.fromEntries(["cutApply", "cutDigestAtRest", "cellsBusy", "viewEpoch", "cutEpochSent", "cutEpochApplied",
-    "poolStages", "poolNodesWithoutLevel", "poolCoarsened", "cpuCoarsened", "gpuCoarsened", "gpuPoolPages", "poolCapacityPages", "poolOverflow", "poolDescendantTooFine", "poolResidentPages",
-    "cellsForgottenTotal", "cellCpuBytes", "wasmLinearMemoryBytes", "cellPath"].map(key => [key, lod?.[key] ?? null]));
+// Every cell stats key (shared contract with the Rust side) plus the planner's own counters.
+const CELL_STATS_KEYS = JSON.parse(fs.readFileSync(new URL("../../../crates/viewer_wasm/cell-stats-keys.json", import.meta.url), "utf8")).map(({ key }) => key);
+const statsOf = lod => Object.fromEntries([...CELL_STATS_KEYS, "cpuCoarsened", "gpuCoarsened", "gpuPoolPages"].map(key => [key, lod?.[key] ?? null]));
 
 // The whole LOD object for diagnosis, with arrays reduced to their length.
 const rawOf = lod => Object.fromEntries(Object.entries(lod ?? {}).map(([key, value]) =>

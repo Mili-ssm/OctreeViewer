@@ -31,15 +31,15 @@
 
 use js_sys::{Array, BigUint64Array, Object, Reflect, Uint8Array};
 use viewer_core::NodeId;
-use viewer_render_wgpu::{CellGrid, CutApply};
+use viewer_render_wgpu::CellGrid;
 use wasm_bindgen::prelude::*;
 
 use super::{WasmVoxelViewer, builder::WasmSceneBuilder};
 use crate::{
     CellPlanStats, CellUpdateConfig, PoolAck,
     cells_glue::{
-        BuilderCells, BuilderOutput, CellsStats, Continuity, TARGET_PIXELS_RANGE, ViewerCells,
-        WASM_CPU_BUDGET_BYTES, driver_config,
+        BuilderCells, BuilderOutput, CellsStats, Continuity, StatValue, TARGET_PIXELS_RANGE,
+        ViewerCells, WASM_CPU_BUDGET_BYTES, cell_stats_entries, driver_config,
     },
     lod_metadata::crs_unit_js,
     scene_builder::SceneBuilderCore,
@@ -97,83 +97,24 @@ pub(super) fn cells_stats_object(path: &str, stats: &CellsStats) -> Result<JsVal
     Ok(value)
 }
 
-/// Writes `cellPath`, `cellsBusy`, the epochs, the pool counters and `wasmLinearMemoryBytes`.
+/// Writes the entries of [`cell_stats_entries`]: `cellPath`, `cellsBusy`, the epochs, the pool
+/// counters and `wasmLinearMemoryBytes`.
 pub(super) fn add_cells_stats(
     value: &JsValue,
     path: &str,
     stats: &CellsStats,
 ) -> Result<(), JsValue> {
     let object: &Object = value.unchecked_ref();
-    set(object, "cellPath", &JsValue::from_str(path))?;
-    set(object, "cellsBusy", &JsValue::from_bool(stats.cells_busy))?;
-    set(
-        object,
-        "cellsNeedFrame",
-        &JsValue::from_bool(stats.needs_frame),
-    )?;
-    set(
-        object,
-        "cutDigestAtRest",
-        &stats.cut_digest_at_rest.map_or(JsValue::NULL, |digest| {
-            JsValue::from_str(&format!("{digest:016x}"))
-        }),
-    )?;
-    set(
-        object,
-        "cutApply",
-        &stats.cut_apply.map_or(JsValue::NULL, |apply| {
-            JsValue::from_str(match apply {
-                CutApply::Applied => "applied",
-                CutApply::RetainedPrevious => "retained",
-            })
-        }),
-    )?;
-    let counters = &stats.counters;
-    for (name, number) in [
-        ("viewEpoch", stats.view_epoch as f64),
-        ("cutEpochSent", stats.cut_epoch_sent as f64),
-        ("cutEpochApplied", stats.cut_epoch_applied as f64),
-        ("queuedNodeCells", stats.queued_nodes as f64),
-        ("queuedNodeBytes", stats.queued_bytes as f64),
-        ("cellsForgottenTotal", stats.forgotten_total as f64),
-        ("cellNodesReceivedTotal", stats.nodes_received_total as f64),
-        ("cellCpuBytes", stats.cpu_cell_bytes as f64),
-        ("poolCapacityPages", f64::from(stats.pool_capacity_pages)),
-        ("poolStages", f64::from(counters.stages)),
-        (
-            "poolNodesWithoutLevel",
-            f64::from(counters.nodes_without_level),
-        ),
-        ("poolCoarsened", f64::from(counters.pool_coarsened)),
-        ("poolOverflow", f64::from(counters.pool_overflow)),
-        ("poolResidentPages", f64::from(counters.resident_pages)),
-        ("poolUploadedBytes", counters.uploaded_bytes as f64),
-        (
-            "wasmLinearMemoryBytes",
-            stats.wasm_linear_memory_bytes as f64,
-        ),
-    ] {
-        set(object, name, &JsValue::from_f64(number))?;
+    for (name, entry) in cell_stats_entries(path, stats) {
+        let js = match entry {
+            StatValue::Number(number) => JsValue::from_f64(number),
+            StatValue::Bool(flag) => JsValue::from_bool(flag),
+            StatValue::Text(text) => JsValue::from_str(&text),
+            StatValue::Null => JsValue::NULL,
+        };
+        set(object, name, &js)?;
     }
-    set(object, "continuity", &JsValue::from_bool(stats.continuity))?;
-    set(
-        object,
-        "continuityFactor",
-        &JsValue::from_f64(stats.continuity_factor),
-    )?;
-    set(
-        object,
-        "continuityMinSide",
-        &stats
-            .continuity_min_side
-            .map_or(JsValue::NULL, JsValue::from_f64),
-    )?;
-    set(object, "minLength", &JsValue::from_f64(stats.min_length))?;
-    set(
-        object,
-        "poolDescendantTooFine",
-        &JsValue::from_bool(counters.descendant_too_fine),
-    )
+    Ok(())
 }
 
 /// The update config of the viewer: the build side fits the cut to the same CPU budget the driver

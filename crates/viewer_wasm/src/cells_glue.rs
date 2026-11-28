@@ -221,6 +221,85 @@ pub(crate) struct CellsStats {
     pub min_length: f64,
 }
 
+/// One value of the `cellStats` object, before it becomes a `JsValue`.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum StatValue {
+    Number(f64),
+    Bool(bool),
+    Text(String),
+    Null,
+}
+
+/// The entries of the `cellStats` object, in the order `add_cells_stats` writes them. The key set
+/// is the contract in `cell-stats-keys.json`, shared with the web host; a key never changes name,
+/// type or meaning (the host reads `poolStages === 0` as "detail target reached").
+pub(crate) fn cell_stats_entries(path: &str, stats: &CellsStats) -> Vec<(&'static str, StatValue)> {
+    use StatValue::{Bool, Null, Number, Text};
+    let counters = &stats.counters;
+    vec![
+        ("cellPath", Text(path.to_owned())),
+        ("cellsBusy", Bool(stats.cells_busy)),
+        ("cellsNeedFrame", Bool(stats.needs_frame)),
+        (
+            "cutDigestAtRest",
+            stats
+                .cut_digest_at_rest
+                .map_or(Null, |digest| Text(format!("{digest:016x}"))),
+        ),
+        (
+            "cutApply",
+            stats.cut_apply.map_or(Null, |apply| {
+                Text(
+                    match apply {
+                        CutApply::Applied => "applied",
+                        CutApply::RetainedPrevious => "retained",
+                    }
+                    .to_owned(),
+                )
+            }),
+        ),
+        ("viewEpoch", Number(stats.view_epoch as f64)),
+        ("cutEpochSent", Number(stats.cut_epoch_sent as f64)),
+        ("cutEpochApplied", Number(stats.cut_epoch_applied as f64)),
+        ("queuedNodeCells", Number(stats.queued_nodes as f64)),
+        ("queuedNodeBytes", Number(stats.queued_bytes as f64)),
+        ("cellsForgottenTotal", Number(stats.forgotten_total as f64)),
+        (
+            "cellNodesReceivedTotal",
+            Number(stats.nodes_received_total as f64),
+        ),
+        ("cellCpuBytes", Number(stats.cpu_cell_bytes as f64)),
+        (
+            "poolCapacityPages",
+            Number(f64::from(stats.pool_capacity_pages)),
+        ),
+        ("poolStages", Number(f64::from(counters.stages))),
+        (
+            "poolNodesWithoutLevel",
+            Number(f64::from(counters.nodes_without_level)),
+        ),
+        ("poolCoarsened", Number(f64::from(counters.pool_coarsened))),
+        ("poolOverflow", Number(f64::from(counters.pool_overflow))),
+        (
+            "poolResidentPages",
+            Number(f64::from(counters.resident_pages)),
+        ),
+        ("poolUploadedBytes", Number(counters.uploaded_bytes as f64)),
+        (
+            "wasmLinearMemoryBytes",
+            Number(stats.wasm_linear_memory_bytes as f64),
+        ),
+        ("continuity", Bool(stats.continuity)),
+        ("continuityFactor", Number(stats.continuity_factor)),
+        (
+            "continuityMinSide",
+            stats.continuity_min_side.map_or(Null, Number),
+        ),
+        ("minLength", Number(stats.min_length)),
+        ("poolDescendantTooFine", Bool(counters.descendant_too_fine)),
+    ]
+}
+
 // ---------------------------------------------------------------------------------------------
 // Build side
 // ---------------------------------------------------------------------------------------------
@@ -1128,3 +1207,7 @@ impl InProcessCells {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "cells_glue_tests.rs"]
+mod tests;

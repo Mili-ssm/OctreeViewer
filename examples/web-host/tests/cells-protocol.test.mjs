@@ -32,19 +32,23 @@ const opened = (cellPath = "enabled") => ({
     cellPath, cellsInfo: cellPath === "enabled" ? cellsInfo() : null,
 });
 
-// The key set of `add_cells_stats` (crates/viewer_wasm/src/bindings/cells.rs), with its value types.
-const REAL_CELL_STATS_KEYS = [
-    "cellPath", "cellsBusy", "cellsNeedFrame", "cutDigestAtRest", "viewEpoch", "cutEpochSent", "cutEpochApplied",
-    "queuedNodeCells", "queuedNodeBytes", "cellCpuBytes", "poolCapacityPages", "poolStages", "poolNodesWithoutLevel", "poolCoarsened",
-    "poolOverflow", "poolResidentPages", "poolUploadedBytes", "wasmLinearMemoryBytes", "poolDescendantTooFine",
-];
+// The key set of `add_cells_stats`, shared with the Rust test that checks it
+// (crates/viewer_wasm/cell-stats-keys.json), with its value types.
+const CELL_STATS_SPEC = JSON.parse(await readFile(new URL("../../../crates/viewer_wasm/cell-stats-keys.json", import.meta.url), "utf8"));
+const REAL_CELL_STATS_KEYS = CELL_STATS_SPEC.map(({ key }) => key);
+const CELL_STATS_DEFAULTS = { cellPath: "enabled", poolCapacityPages: 65536, wasmLinearMemoryBytes: 65536, continuityFactor: 1 };
 const realCellStats = (overrides = {}) => ({
-    cellPath: "enabled", cellsBusy: false, cellsNeedFrame: false, cutDigestAtRest: null, viewEpoch: 0,
-    cutEpochSent: 0, cutEpochApplied: 0, queuedNodeCells: 0, queuedNodeBytes: 0, cellCpuBytes: 0, poolCapacityPages: 65536, poolStages: 0,
-    poolNodesWithoutLevel: 0, poolCoarsened: 0, poolOverflow: 0, poolResidentPages: 0, poolUploadedBytes: 0,
-    wasmLinearMemoryBytes: 65536, poolDescendantTooFine: false, ...overrides,
+    ...Object.fromEntries(CELL_STATS_SPEC.map(({ key, type, nullable }) => [key,
+        key in CELL_STATS_DEFAULTS ? CELL_STATS_DEFAULTS[key] : nullable ? null : { number: 0, boolean: false, string: "" }[type]])),
+    ...overrides,
 });
 const NOT_ENABLED = "the cells path is not enabled";
+
+test("the cell stats keys the web host reads are in the shared contract", () => {
+    // viewer-worker.js (detail target reached, stuck guard, rest digest) and the cells probe.
+    const read = ["cellsBusy", "cutApply", "cutDigestAtRest", "poolResidentPages", "poolNodesWithoutLevel", "poolCoarsened", "poolStages"];
+    assert.deepEqual(read.filter(key => !REAL_CELL_STATS_KEYS.includes(key)), []);
+});
 
 // ---- Build worker --------------------------------------------------------------------------
 
