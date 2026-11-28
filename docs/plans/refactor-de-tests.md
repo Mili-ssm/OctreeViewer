@@ -1,6 +1,6 @@
 # Refactorización de la suite de tests
 
-Estado: pendiente · 28-11-2026 · rama `refactor/tests`; pre-mortem aplicado, espera la revisión del propietario; ninguna tarea hecha
+Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -67,15 +67,15 @@ Fuera de alcance: arreglar #114 y decidir el estado de RF-22/RF-25 (trabajo de p
 **Interfaces:**
 - Produces: `R3_SKIP_REAL_DATA=1` (sustituye a `R3_REQUIRE_REAL_DATA`); la tarea 11 la documenta en la tabla de niveles.
 
-- [ ] **Step 1:** `real_path` hace `panic!` si falta el fichero, con la ruta y «set RENDER_DATA_DIR or R3_SKIP_REAL_DATA=1»; con `R3_SKIP_REAL_DATA=1` conserva el `SKIP` actual. Retirar `R3_REQUIRE_REAL_DATA` de código, razones de `#[ignore]` y docs (`grep -rn R3_REQUIRE_REAL_DATA` sin resultados salvo `docs/records/`).
-- [ ] **Step 2:** `RENDER_DATA_DIR=/nonexistent cargo test -p viewer_wasm --profile fast --offline --lib` → FAIL con ese mensaje en `real_regraft_belvedere`, `real_streaming_ladder_belvedere`, `real_pages_with_drawn_nodes_are_not_evicted` y cualquier otro test no ignorado que llegue a `real_path`; anotar la lista.
-- [ ] **Step 3:** Lo mismo con `R3_SKIP_REAL_DATA=1` → PASS.
-- [ ] **Step 4 (inventario):** listar todos los caminos que pasan sin ejecutar en tests no ignorados y en scripts: `grep -rn -B3 'return;$'` y `grep -rn -i -E 'skip|REQUIRE_'` en `*.rs`, `*.mjs` y `scripts/check.sh` (casos conocidos: `viewer_wasm/src/lod_dataset/cells_tests.rs:23`, `tools/laz_chunk_probe/tests/chunk_ranges.rs:140`, `tools/convert_parity/run.mjs:103`, `scripts/check.sh:39-46`, `hzb.rs`, `cells/pages_tests.rs:987-993`, `frame_timer_tests.rs:105-112`). Escribir la tabla (camino, recurso, decisión) en el informe. En esta tarea solo se tratan los de datos reales de render; los de GPU van a la tarea 7; los demás se dejan con una línea de motivo en el informe (por ejemplo, el paso de bloques reales ya aparece como `skip` en el resumen).
-- [ ] **Step 5:** En `check.sh`, una CLI `wasm-bindgen` ausente o de otra versión imprime la versión encontrada, la esperada y «CHECK_WASM_BINDINGS=0 skips this step» y sale con código distinto de cero. Con `R3_SKIP_REAL_DATA=1` exportada, el resumen añade `skip real-data tests (R3_SKIP_REAL_DATA=1)`.
-- [ ] **Step 6:** Probar el bloque de bindings en su sitio, no en una copia (`check.sh` hace `cd` relativo a su ruta): extraer la decisión a una función `bindings_gate` que se pueda invocar sola (p. ej. `CHECK_ONLY=bindings scripts/check.sh`) y comprobar los tres casos: `PATH` sin `wasm-bindgen` → código ≠ 0 y el texto `CHECK_WASM_BINDINGS=0`; `CHECK_WASM_BINDINGS=0` → `skip`; versión correcta → ejecuta el paso.
-- [ ] **Step 7:** Actualizar «Checks» de `CONTRIBUTING.md` y «Comprobar» de `AGENTS.md` con las variables y su efecto.
-- [ ] **Step 8:** `cargo test -p viewer_wasm --profile fast --offline --lib` (con datos) → PASS; `bash -n scripts/check.sh`; `python3 scripts/check_docs_links.py` → OK.
-- [ ] **Step 9:** Commit `test: fail instead of passing when real data or wasm-bindgen is missing`.
+- [x] **Step 1:** `real_path` hace `panic!` si falta el fichero, con la ruta y «set RENDER_DATA_DIR or R3_SKIP_REAL_DATA=1»; con `R3_SKIP_REAL_DATA=1` conserva el `SKIP` actual. Retirar `R3_REQUIRE_REAL_DATA` de código, razones de `#[ignore]` y docs (`grep -rn R3_REQUIRE_REAL_DATA` sin resultados salvo `docs/records/`).
+- [x] **Step 2:** `RENDER_DATA_DIR=/nonexistent cargo test -p viewer_wasm --profile fast --offline --lib` → FAIL con ese mensaje en `real_regraft_belvedere`, `real_streaming_ladder_belvedere`, `real_pages_with_drawn_nodes_are_not_evicted` y cualquier otro test no ignorado que llegue a `real_path`; anotar la lista.
+- [x] **Step 3:** Lo mismo con `R3_SKIP_REAL_DATA=1` → PASS.
+- [x] **Step 4 (inventario):** listar todos los caminos que pasan sin ejecutar en tests no ignorados y en scripts: `grep -rn -B3 'return;$'` y `grep -rn -i -E 'skip|REQUIRE_'` en `*.rs`, `*.mjs` y `scripts/check.sh` (casos conocidos: `viewer_wasm/src/lod_dataset/cells_tests.rs:23`, `tools/laz_chunk_probe/tests/chunk_ranges.rs:140`, `tools/convert_parity/run.mjs:103`, `scripts/check.sh:39-46`, `hzb.rs`, `cells/pages_tests.rs:987-993`, `frame_timer_tests.rs:105-112`). Escribir la tabla (camino, recurso, decisión) en el informe. En esta tarea solo se tratan los de datos reales de render; los de GPU van a la tarea 7; los demás se dejan con una línea de motivo en el informe (por ejemplo, el paso de bloques reales ya aparece como `skip` en el resumen).
+- [x] **Step 5:** En `check.sh`, una CLI `wasm-bindgen` ausente o de otra versión imprime la versión encontrada, la esperada y «CHECK_WASM_BINDINGS=0 skips this step» y sale con código distinto de cero. Con `R3_SKIP_REAL_DATA=1` exportada, el resumen añade `skip real-data tests (R3_SKIP_REAL_DATA=1)`.
+- [x] **Step 6:** Probar el bloque de bindings en su sitio, no en una copia (`check.sh` hace `cd` relativo a su ruta): extraer la decisión a una función `bindings_gate` que se pueda invocar sola (p. ej. `CHECK_ONLY=bindings scripts/check.sh`) y comprobar los tres casos: `PATH` sin `wasm-bindgen` → código ≠ 0 y el texto `CHECK_WASM_BINDINGS=0`; `CHECK_WASM_BINDINGS=0` → `skip`; versión correcta → ejecuta el paso.
+- [x] **Step 7:** Actualizar «Checks» de `CONTRIBUTING.md` y «Comprobar» de `AGENTS.md` con las variables y su efecto.
+- [x] **Step 8:** `cargo test -p viewer_wasm --profile fast --offline --lib` (con datos) → PASS; `bash -n scripts/check.sh`; `python3 scripts/check_docs_links.py` → OK.
+- [x] **Step 9:** Commit `test: fail instead of passing when real data or wasm-bindgen is missing`.
 
 ### Task 2: Replay the tracked fuzz corpus as a regression test
 
