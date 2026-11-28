@@ -1,6 +1,6 @@
 # Refactorización de la suite de tests
 
-Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3, 4, 5, 6, 7
+Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3, 4, 5, 6, 7, 8
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -182,11 +182,11 @@ Fuera de alcance: arreglar #114 y decidir el estado de RF-22/RF-25 (trabajo de p
 - Modify: los cinco mayores con `mod tests {` en línea: `viewer_render_wgpu/src/camera.rs`, `viewer_render_wgpu/src/hzb.rs`, `viewer_convert_core/src/pipeline/hybrid/store.rs`, `viewer_convert/src/file_spool_store.rs`, `viewer_wasm/src/block_loading.rs`
 - Create: sus hermanos `*_tests.rs`
 
-- [ ] **Step 1:** `check_inline_tests` cuenta los ficheros de `crates/` y `tools/` con `mod tests {` y falla si superan `MAX_INLINE_TEST_FILES` (el recuento tras esta tarea, con un comentario: solo baja).
-- [ ] **Step 2:** Partir los cinco ficheros por script: el bloque pasa a `x_tests.rs` con `#[cfg(test)] #[path = "x_tests.rs"] mod tests;`; el diff del bloque movido solo cambia la indentación.
-- [ ] **Step 3:** Si los hermanos `_tests.rs` cuentan contra `MAX_ALLOWED_PATHS` (`check_layout.py:31`), informar en lugar de subir el límite.
-- [ ] **Step 4:** `python3 scripts/check_layout.py` → OK; `cargo test --workspace --profile fast --offline` → mismo recuento que antes, PASS.
-- [ ] **Step 5:** Commit `refactor: move the largest inline test modules to sibling files; ratchet the rest`.
+- [x] **Step 1:** `check_inline_tests` cuenta los ficheros de `crates/` y `tools/` con `mod tests {` y falla si superan `MAX_INLINE_TEST_FILES` (el recuento tras esta tarea, con un comentario: solo baja).
+- [x] **Step 2:** Partir los cinco ficheros por script: el bloque pasa a `x_tests.rs` con `#[cfg(test)] #[path = "x_tests.rs"] mod tests;`; el diff del bloque movido solo cambia la indentación.
+- [x] **Step 3:** Si los hermanos `_tests.rs` cuentan contra `MAX_ALLOWED_PATHS` (`check_layout.py:31`), informar en lugar de subir el límite.
+- [x] **Step 4:** `python3 scripts/check_layout.py` → OK; `cargo test --workspace --profile fast --offline` → mismo recuento que antes, PASS.
+- [x] **Step 5:** Commit `refactor: move the largest inline test modules to sibling files; ratchet the rest`.
 
 ### Task 9: Consolidate integration tests and shared fixtures
 
