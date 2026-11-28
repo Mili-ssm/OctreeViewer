@@ -7,6 +7,8 @@
 use std::cell::RefCell;
 use std::io;
 
+use super::spool_store::SpoolExtent;
+
 pub const FRAME_HEADER_BYTES: usize = 8;
 pub const MAX_FRAME_RECORDS: usize = 8192;
 const RAW_FLAG: u32 = 1 << 31;
@@ -141,6 +143,144 @@ fn decode_into(
         transpose(planes, out, record_bytes, false);
         Ok(())
     })
+}
+
+/// One sparse-index entry (16 bytes) per this many frames; a frame holds at most one append
+/// (32-64 KiB for child spools), so the index costs well under 0.001 % of the live logical bytes.
+/// A per-frame table would cost 64 times more (1-2 GB for ~4 TB of live spools at the ESC-1
+/// scale), and a header walk from the stream start would make block reads quadratic on large leaf
+/// spools; readers walk at most 63 headers from the nearest entry.
+pub const INDEX_STRIDE_FRAMES: u64 = 64;
+
+/// The `(logical, physical)` start of the frame at or before logical `offset` in a sparse index
+/// holding the start of frames 0, 64, 128, ...; `(0, 0)` while the index is empty.
+pub fn index_start(index: &[(u64, u64)], offset: u64) -> (u64, u64) {
+    let after = index.partition_point(|&(logical, _)| logical <= offset);
+    after.checked_sub(1).map_or((0, 0), |at| index[at])
+}
+
+/// The header is untrusted: checked before any length is used to skip or allocate.
+fn validate_header(header: FrameHeader, record_bytes: usize) -> io::Result<()> {
+    let logical = header.logical_len as usize;
+    if !logical.is_multiple_of(record_bytes) || logical / record_bytes > MAX_FRAME_RECORDS {
+        return Err(invalid("spool frame length is not a valid record multiple"));
+    }
+    if header.stored_len > header.logical_len
+        || (header.stored_len == header.logical_len) != header.raw
+    {
+        return Err(invalid("spool frame header is inconsistent"));
+    }
+    Ok(())
+}
+
+fn truncated(error: io::Error) -> io::Error {
+    if error.kind() == io::ErrorKind::UnexpectedEof {
+        invalid("spool file ends inside a frame")
+    } else {
+        error
+    }
+}
+
+/// Fills `out` from the stored stream at a physical offset; `UnexpectedEof` means a truncated
+/// stream. Both stores implement it (a file, RAM segments and pages).
+pub trait ReadAt {
+    fn read_at(&mut self, offset: u64, out: &mut [u8]) -> io::Result<()>;
+}
+
+fn read_header(source: &mut impl ReadAt, at: u64) -> io::Result<FrameHeader> {
+    let mut bytes = [0; FRAME_HEADER_BYTES];
+    source.read_at(at, &mut bytes).map_err(truncated)?;
+    Ok(FrameHeader::parse(bytes))
+}
+
+/// Delivers exactly the requested logical bytes of a framed spool, decoding one frame at a time.
+/// It owns no storage: every call gets the `ReadAt` of the stored stream.
+pub struct FrameReader {
+    record_bytes: usize,
+    /// Physical offset of the next frame to load.
+    next: u64,
+    /// Logical bytes still to deliver.
+    remaining: u64,
+    /// Logical bytes to drop from the first frame decoded.
+    skip: u64,
+    payload: Vec<u8>,
+    frame: Vec<u8>,
+    pos: usize,
+    /// Kind of the first error: later reads fail the same way instead of skipping a frame.
+    poisoned: Option<io::ErrorKind>,
+}
+
+impl FrameReader {
+    /// `start` is the `(logical, physical)` entry from `index_start`; frames are walked from there
+    /// to the one holding `extent.offset`.
+    pub fn open(
+        record_bytes: usize,
+        start: (u64, u64),
+        extent: SpoolExtent,
+        source: &mut impl ReadAt,
+    ) -> io::Result<Self> {
+        let (mut logical, mut next) = start;
+        if extent.len > 0 {
+            loop {
+                let header = read_header(source, next)?;
+                validate_header(header, record_bytes)?;
+                let end = logical + u64::from(header.logical_len);
+                if end > extent.offset {
+                    break;
+                }
+                next += FRAME_HEADER_BYTES as u64 + u64::from(header.stored_len);
+                logical = end;
+            }
+        }
+        Ok(Self {
+            record_bytes,
+            next,
+            remaining: extent.len,
+            skip: extent.offset - logical,
+            payload: Vec::new(),
+            frame: Vec::new(),
+            pos: 0,
+            poisoned: None,
+        })
+    }
+
+    fn load_frame(&mut self, source: &mut impl ReadAt) -> io::Result<()> {
+        let header = read_header(source, self.next)?;
+        validate_header(header, self.record_bytes)?;
+        self.payload.resize(header.stored_len as usize, 0);
+        source
+            .read_at(self.next + FRAME_HEADER_BYTES as u64, &mut self.payload)
+            .map_err(truncated)?;
+        self.next += FRAME_HEADER_BYTES as u64 + u64::from(header.stored_len);
+        decode_frame(header, &self.payload, self.record_bytes, &mut self.frame)?;
+        self.pos = usize::try_from(self.skip).unwrap_or(usize::MAX);
+        self.skip = 0;
+        if self.pos > self.frame.len() {
+            return Err(invalid("spool frame ends before the requested offset"));
+        }
+        Ok(())
+    }
+
+    pub fn read(&mut self, buf: &mut [u8], source: &mut impl ReadAt) -> io::Result<usize> {
+        if let Some(kind) = self.poisoned {
+            return Err(kind.into());
+        }
+        if self.remaining == 0 || buf.is_empty() {
+            return Ok(0);
+        }
+        while self.pos >= self.frame.len() {
+            if let Err(error) = self.load_frame(source) {
+                self.poisoned = Some(error.kind());
+                return Err(error);
+            }
+        }
+        let wanted = usize::try_from(self.remaining).unwrap_or(usize::MAX);
+        let count = buf.len().min(self.frame.len() - self.pos).min(wanted);
+        buf[..count].copy_from_slice(&self.frame[self.pos..self.pos + count]);
+        self.pos += count;
+        self.remaining -= count as u64;
+        Ok(count)
+    }
 }
 
 #[cfg(test)]
