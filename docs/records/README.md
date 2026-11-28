@@ -145,6 +145,12 @@ Fuentes: [benchmarks/](benchmarks/) (medidas) y [archive/](archive/) (documentos
 | [Bytes de la cadena de hoja (exploración)](benchmarks/EXPLORE_LEAF_CHAIN_BYTES_02-11-2026.md) | Poda de niveles casi duplicados: 0 hojas > 4 ×, cadena ≈ 1 × puntos. | fechado |
 | [Apertura remota por HTTP Range (R5-P4)](benchmarks/R5_P4_HTTP_RANGE_02-11-2026.md) | RED-REF: primer frame 370–390 ms y 4 px ≤ 1,3 s con v7.5-pre; RQ-04 pasa; v7.4 como base. | fechado |
 
+## Calidad de la suite de tests
+
+| Documento | Contenido | Marca |
+| --- | --- | --- |
+| [Auditoría de tests](benchmarks/AUDITORIA_TESTS_28-11-2026.md) | Funcional, arquitectónica y organizativa con tiempos medidos: suite verde en 7 min; tests que no ejercitan producción (`uncapped_wish`), verdes sin ejecutar (datos reales, bindings) y zonas sin tests. | fechado |
+
 ## Informes y benchmarks originales
 
 | Documento | Contenido | Marca |
