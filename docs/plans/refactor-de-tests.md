@@ -135,7 +135,7 @@ Fuera de alcance: arreglar #114 y decidir el estado de RF-22/RF-25 (trabajo de p
 - Modify: `CONTRIBUTING.md` («Convenciones»)
 
 **Interfaces:**
-- Consumes: `fake_level` de la tarea 4. Produces: `CellPool` sin `uncapped_wish`.
+- Consumes: `fake_level_in(key, pages, bounds)` de la tarea 4 (cajas de página sobre el nodo; `fake_level` sigue en la esquina para `driver_tests`). Produces: `CellPool` sin `uncapped_wish`.
 
 - [ ] **Step 1 (ensayo):** poner el rig a `uncapped_wish = false` y ejecutar `cargo test -p viewer_render_wgpu --profile fast --offline --lib cells::`; clasificar cada fallo en (a) fixture, (b) test que depende de verdad del plan sin tope, (c) otro; tabla en el informe.
 - [ ] **Step 2 (punto de control):** algún fallo (b) o (c), o más de 20 de tipo (a) → parar e informar con la tabla.
