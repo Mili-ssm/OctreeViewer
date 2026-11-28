@@ -1441,6 +1441,10 @@ fn min_side_bounds_the_wanted_depth() {
             let plan = rig.run(12, &ids(&[1]), &cam, 4.0);
             let wanted = &plan.entries[0].wanted;
             if cap.is_some() {
+                assert!(
+                    wanted[next_to_the_eye].is_some(),
+                    "setup: the octant next to the eye wants no depth"
+                );
                 for wanted in wanted.iter().flatten() {
                     assert!(*wanted <= finest_allowed, "wanted {wanted}");
                 }

@@ -91,9 +91,11 @@ Fuente única de las reglas.
 - **Organización por componente**: fichero padre `x.rs` + carpeta `x/` (no `x/mod.rs` en código nuevo); tests en hermanos `x_tests.rs`
   con `#[path]`; un prefijo repetido en una carpeta plana pide una subcarpeta. `scripts/check_layout.py` vigila los `#[path]`,
   los prefijos ya retirados, que la política de CPU de `cells/` no use la GPU, que `pipeline` del núcleo de conversión no dependa de `spatial` y las aristas entre crates.
-- **Sin interruptores de test en producción**: el código de producción no lleva ramas de comportamiento
-  `#[cfg(test)]` (solo accesores de lectura); un fixture que necesita otro comportamiento cambia sus datos
-  (p. ej. coloca las páginas falsas donde están los datos, no desactiva el tope por datos).
+- **Sin interruptores de test en producción**: el código nuevo no añade ramas de comportamiento
+  `#[cfg(test)]` al código de producción (solo accesores y contadores de diagnóstico); un fixture que necesita
+  otro comportamiento cambia sus datos (p. ej. coloca las páginas falsas donde están los datos, no desactiva el
+  tope por datos). Excepción vigente: `Judge::PerOctant` en `cells/pool/hold.rs`, oráculo antiguo que comparan
+  los tests y cuyo borrado ya está planificado.
 - **Fechas** `dd-mm-aaaa`; documentación en español salvo `README.md`, `SECURITY.md` y `examples/web-host/README.md` y `PROBES.md` (inglés).
 - **Decisiones**: las de diseño duraderas se registran en [docs/adr/](docs/adr/README.md); una aceptada se sustituye con un ADR nuevo, no se edita.
 - **Un hecho, un documento**: el resto enlaza; dónde va cada tipo de documento, en el

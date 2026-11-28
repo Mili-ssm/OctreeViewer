@@ -141,7 +141,7 @@ Fuera de alcance: arreglar #114 y decidir el estado de RF-22/RF-25 (trabajo de p
 - [ ] **Step 2 (punto de control):** algún fallo (b) o (c), o más de 20 de tipo (a) → parar e informar con la tabla.
 - [ ] **Step 3:** Quitar el campo, sus asignaciones y la rama `#[cfg(test)]` de `plan.rs`. Los tests de `data_bound.rs` que preparaban sin tope y lo activaban a mitad reescriben su preparación para llegar al mismo estado con el tope activo; cada uno conserva sus aserciones (comparar el diff de las líneas `assert`).
 - [ ] **Step 4:** Mismos comandos que la tarea 4, paso 5 → PASS con el mismo recuento.
-- [ ] **Step 5:** Probar que el tope se prueba: forzar temporalmente `capped: false` en `plan.rs` → fallan tests de `data_bound.rs` con mensajes del tope; restaurar.
+- [ ] **Step 5:** Probar que el tope se prueba: saltarse temporalmente el tope en `Ctx::depth` (`cells/pool/cache.rs`) → fallan tests de `data_bound.rs` con mensajes del tope; restaurar.
 - [ ] **Step 6:** «Convenciones» de `CONTRIBUTING.md`: el código de producción no lleva interruptores de comportamiento `#[cfg(test)]` (solo accesores de lectura); un fixture que necesita otro comportamiento cambia sus datos.
 - [ ] **Step 7:** Commit `test: drop the test-only uncapped pool plan`.
 
