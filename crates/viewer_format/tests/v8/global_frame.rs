@@ -2,14 +2,10 @@
 //! the `v7.4-pre` tests; `v8` has no monolithic layout, so every file is a `.oct` / `.octattrs` pair.
 //! The hybrid row order re-sorts the rows of a leaf, so rows are compared as sorted sets.
 
-mod common;
-#[path = "common/v8_fixture.rs"]
-mod v8_fixture;
-
 use std::io::Cursor;
 
-use common::{global_metadata, prefix_of, repair_index_and_footer, root_origin};
-use v8_fixture::{v8_options, with_v8_extras};
+use crate::common::{global_metadata, prefix_of, repair_index_and_footer, root_origin};
+use crate::v8_fixture::{v8_options, with_v8_extras};
 use viewer_core::{
     BlockId, ColorRgb, CoordinateFrame, DatasetMetadata, NodeId, SpatialHierarchy, SpatialNode,
 };
@@ -880,7 +876,7 @@ fn writer_rejects_metadata_that_breaks_the_spec() {
 fn v8_takes_a_global_frame_and_rejects_metadata_without_one() {
     assert_eq!(FormatVersion::DEFAULT_OUTPUT, V8);
     // `new_writer` adds the V8 extras, so the only thing missing is the global frame.
-    let plain = common::metadata(0, Vec::new());
+    let plain = crate::common::metadata(0, Vec::new());
     let outcome = new_writer(plain, v8_options());
     assert!(
         matches!(outcome, Err(FormatError::InvalidMetadata(_))),

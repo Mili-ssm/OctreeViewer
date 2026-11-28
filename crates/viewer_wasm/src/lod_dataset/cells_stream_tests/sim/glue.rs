@@ -1282,19 +1282,19 @@ fn glue_real_case(name: &str, orbit: bool, budget_percent: u64, seeds: &[u64], i
 }
 
 #[test]
-#[ignore = "minutes on real data: R3_REQUIRE_REAL_DATA=1 cargo test -p viewer_wasm --profile perf -- --ignored real_glue"]
+#[ignore = "minutes on real data: cargo test -p viewer_wasm --profile perf -- --ignored real_glue"]
 fn real_glue_belvedere_orbit_reaches_the_in_process_digest() {
     glue_real_case("orbit", true, 50, &[1, 7], Inject::default());
 }
 
 #[test]
-#[ignore = "minutes on real data: R3_REQUIRE_REAL_DATA=1 cargo test -p viewer_wasm --profile perf -- --ignored real_glue"]
+#[ignore = "minutes on real data: cargo test -p viewer_wasm --profile perf -- --ignored real_glue"]
 fn real_glue_belvedere_dolly_reaches_the_in_process_digest() {
     glue_real_case("dolly", false, 90, &[3], Inject::default());
 }
 
 #[test]
-#[ignore = "minutes on real data: R3_REQUIRE_REAL_DATA=1 cargo test -p viewer_wasm --profile perf -- --ignored real_glue"]
+#[ignore = "minutes on real data: cargo test -p viewer_wasm --profile perf -- --ignored real_glue"]
 fn real_glue_belvedere_pool_reset_and_driver_replaced_mid_load_converge() {
     let inject = Inject {
         pool_reset_at: Some(4),

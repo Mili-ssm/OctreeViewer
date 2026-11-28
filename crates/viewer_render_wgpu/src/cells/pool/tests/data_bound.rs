@@ -16,7 +16,6 @@ fn put_pages_at(rig: &mut Rig, id: NodeId, at: [f64; 3]) {
         let mut packed = (**data).clone();
         for page in &mut packed.pages {
             page.origin = at.map(|v| (v / side) as u64);
-            page.box_max = [0; 3];
         }
         *data = Arc::new(packed);
     }
@@ -107,7 +106,6 @@ fn the_data_bound_does_not_depend_on_the_levels_over_it() {
         let (key, frame) = (rig.pool.key(id, depth), rig.pool.frame);
         rig.pool.evict_resident(key, frame);
     }
-    rig.pool.uncapped_wish = false;
     rig.step(&cut, &zoom, BOUND_TARGET);
     assert!(
         rig.pool.bound_evaluations > evaluations,
@@ -136,7 +134,6 @@ fn a_level_arriving_inside_the_bound_can_lower_it_and_the_wishes_follow() {
     let (cut, zoom) = (ids(&CHILDREN), camera("zoom"));
     let id = NodeId::new(NEAR_NODE);
     let mut rig = bound_rig(NEAR_NODE, NEAR_POINT);
-    rig.pool.uncapped_wish = false;
     let before = rig.pool.data_bound(id).expect("bound");
     let coarse = rig.nodes[&id].buildable.0;
     assert!(coarse < before, "setup: {coarse} against {before}");
@@ -177,7 +174,6 @@ fn a_resident_level_with_no_page_in_view_bounds_the_node_at_its_own_depth() {
     // the view; return the bound and the finest wish of the node.
     let run = |resident: &[u8], unseen: &[u8]| {
         let mut rig = bound_rig(NEAR_NODE, FAR_POINT);
-        rig.pool.uncapped_wish = false;
         for depth in first..=last {
             let (key, frame) = (rig.pool.key(id, depth), rig.pool.frame);
             if !resident.contains(&depth) {
@@ -325,7 +321,6 @@ fn a_node_wishes_and_requests_no_depth_finer_than_its_data_bound() {
     // The eye node (its octants cross the eye plane and wish the finest depth) holds data only
     // on the far side: its bound is 5 and it wishes 7.
     let mut rig = bound_rig(NEAR_NODE, FAR_POINT);
-    rig.pool.uncapped_wish = false;
     let bound = rig.pool.data_bound(id).expect("a page in view");
     let top = rig.nodes[&id].buildable.1;
     assert!(
@@ -356,7 +351,6 @@ fn a_node_wishes_and_requests_no_depth_finer_than_its_data_bound() {
 fn at_a_fixed_pose_no_level_is_requested_twice_or_cancelled_more_than_twice() {
     let (cut, zoom) = (ids(&CHILDREN), camera("zoom"));
     let mut rig = Rig::new(octant_nodes(), 256, 64, 2);
-    rig.pool.uncapped_wish = false;
     let (mut requested, mut cancelled): (HashMap<LevelKey, u32>, HashMap<LevelKey, u32>) =
         Default::default();
     for _ in 0..200 {
@@ -826,4 +820,54 @@ fn a_node_entering_with_no_before_takes_its_prev_from_the_history() {
         rig.pool.node_prev(child, node, None, &before, &grid()),
         Some(9)
     );
+}
+
+/// The fake pages span their node, so a view that sees the node meets them even when it does not
+/// see the node's min corner cell: the data bound is not the shallowest resident level there.
+#[test]
+fn spanning_fake_boxes_meet_a_view_that_sees_only_the_far_side_of_the_node() {
+    let first = 4_u8;
+    let mut found = 0;
+    // The fitted camera zoomed in and panned so that its frame crops the nodes at its edges.
+    let cropped = |zoom: f64, dx: f64, dy: f64| {
+        let mut orbit = camera("fit");
+        orbit.zoom(zoom);
+        orbit.pan(dx, dy, VIEWPORT);
+        orbit
+    };
+    let views = [
+        ("zoom 0.5", cropped(-0.5, 0.0, 0.0)),
+        ("zoom 0.7 pan", cropped(-0.7, 0.2, -0.1)),
+        ("zoom 0.8 pan", cropped(-0.8, -0.3, 0.2)),
+        ("zoom 0.9 pan", cropped(-0.9, 0.1, 0.3)),
+    ];
+    for (name, orbit) in views {
+        let zoom = view(&orbit);
+        let mut rig = Rig::new(octant_nodes(), 256, 64, 0);
+        rig.run(40, &ids(&CHILDREN), &orbit, BOUND_TARGET);
+        for id in CHILDREN.map(NodeId::new) {
+            let node = &rig.nodes[&id];
+            let level = rig.pool.level(rig.pool.key(id, first)).expect("resident");
+            // The corner cell alone, as the older fakes placed it.
+            let mut corner = level.pages.clone();
+            for page in &mut corner {
+                page.box_max = [0; 3];
+            }
+            let seen = |pages: &[crate::PageInfo]| {
+                crate::nearest_occupied_depth(&zoom, &grid(), ORIGIN, first, pages).is_some()
+            };
+            if seen(&corner) || !seen(&level.pages) {
+                continue;
+            }
+            found += 1;
+            let bound = rig.pool.data_bound(id).expect("a page in view");
+            assert!(
+                bound > first,
+                "{name}, node {id:?}: bound {bound} is the shallowest resident level {first}, \
+                 {:?}",
+                node.buildable
+            );
+        }
+    }
+    assert!(found > 0, "setup: no camera sees a node but not its corner");
 }

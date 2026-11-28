@@ -567,7 +567,7 @@ fn placed_pool(h: &Harness, scene: &Scene, eye: [f64; 3]) -> (CellRenderer, Vec<
 }
 
 #[test]
-fn pick_on_pool_hits_same_cell_as_cpu_path() {
+fn pick_on_pool_hits_same_cell_as_cpu_path_on_an_adapter() {
     for_each_adapter(CellLimitMode::Auto, |h| {
         if !h.runs_test_pool {
             return false;
@@ -600,7 +600,7 @@ fn pick_on_pool_hits_same_cell_as_cpu_path() {
 }
 
 #[test]
-fn moving_the_camera_without_rewriting_pages_keeps_the_picks() {
+fn moving_the_camera_without_rewriting_pages_keeps_the_picks_on_an_adapter() {
     for_each_adapter(CellLimitMode::Auto, |h| {
         if !h.runs_test_pool {
             return false;
@@ -644,7 +644,7 @@ fn moving_the_camera_without_rewriting_pages_keeps_the_picks() {
 }
 
 #[test]
-fn pick_copies_at_most_the_page_limit_and_keeps_the_nearest_hit_safe() {
+fn pick_copies_at_most_the_page_limit_and_keeps_the_nearest_hit_safe_on_an_adapter() {
     for_each_adapter(CellLimitMode::Auto, |h| {
         if !h.runs_test_pool {
             return false;
@@ -943,7 +943,7 @@ fn twin_pick(
 }
 
 #[test]
-fn pick_in_cell_mode_hits_the_drawn_cell() {
+fn pick_in_cell_mode_hits_the_drawn_cell_on_an_adapter() {
     use super::lod::{LodNodeScene, place_lod, random_pose, set_pose};
     for_each_adapter(CellLimitMode::Auto, |h| {
         if !h.runs_test_pool {
@@ -1113,7 +1113,7 @@ impl crate::cells::driver::CellTarget for PickTarget<'_> {
 /// The records the driver writes feed the pick: it equals the twin evaluated on the active depths
 /// the frame emits, also on retained frames (same cut, no `MaskUpdate`) whose active set moved.
 #[test]
-fn pick_on_driver_records_equals_the_twin_after_retained_frames() {
+fn pick_on_driver_records_equals_the_twin_after_retained_frames_on_an_adapter() {
     use super::lod::{LodNodeScene, random_pose};
     use crate::cells::driver::{CellDriver, DriverConfig, NodeInput};
     for_each_adapter(CellLimitMode::Auto, |h| {

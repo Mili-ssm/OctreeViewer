@@ -20,13 +20,33 @@ pub(super) const SIDE: f64 = 64.0;
 /// Directory of the real datasets the ignored tests read (`belvedere-v8.oct`, `majadas-v8.oct` and
 /// their `.octattrs`). It lives only in the main checkout, so a worktree sets `RENDER_DATA_DIR` to an
 /// absolute path (cargo runs tests from the crate directory, so a relative one would not resolve);
-/// without it, `target/render-data` of this checkout. Without the data the real-data tests print SKIP and
-/// pass, so a worktree run without `RENDER_DATA_DIR` does not exercise them.
+/// without it, `target/render-data` of this checkout. Without the data the real-data tests fail, unless
+/// `R3_SKIP_REAL_DATA=1` makes them print SKIP and pass (then they are not exercised).
 pub(super) fn render_data_dir() -> std::path::PathBuf {
     std::env::var_os("RENDER_DATA_DIR").map_or_else(
         || std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/render-data"),
         std::path::PathBuf::from,
     )
+}
+
+/// Path of a real dataset in `render_data_dir()`, or `None` when it is missing and `R3_SKIP_REAL_DATA=1`.
+pub(super) fn real_path(name: &str) -> Option<std::path::PathBuf> {
+    let path = render_data_dir().join(name);
+    if path.exists() {
+        return Some(path);
+    }
+    // A missing dataset is a failure unless the owner opted out explicitly, so a worktree without
+    // `target/render-data` cannot pass without having run these tests.
+    assert!(
+        std::env::var("R3_SKIP_REAL_DATA").as_deref() == Ok("1"),
+        "real data {} is missing: set RENDER_DATA_DIR or R3_SKIP_REAL_DATA=1",
+        path.display()
+    );
+    println!(
+        "SKIP: {} is missing (real-data test not run, R3_SKIP_REAL_DATA=1)",
+        path.display()
+    );
+    None
 }
 
 /// Root (1) over its eight octants (2..=9); node 2 also has eight children (10..=17).
@@ -1327,13 +1347,11 @@ fn the_dataset_takes_its_recommended_min_size_from_the_file_header() {
 #[test]
 #[ignore = "needs the datasets of RENDER_DATA_DIR (default target/render-data)"]
 fn multi_owner_blocks_in_the_v8_datasets() {
-    let dir = render_data_dir();
     for name in ["majadas-v8.oct", "belvedere-v8.oct"] {
-        let path = dir.join(name);
-        let Ok(file) = std::fs::File::open(&path) else {
-            eprintln!("SKIP {name}: {} is missing", path.display());
+        let Some(path) = real_path(name) else {
             continue;
         };
+        let file = std::fs::File::open(&path).unwrap();
         let mut paged = PagedReader::open(std::io::BufReader::new(file)).unwrap();
         let mut owners: HashMap<viewer_core::BlockId, usize> = HashMap::new();
         let mut pages = vec![paged.root_page().clone()];

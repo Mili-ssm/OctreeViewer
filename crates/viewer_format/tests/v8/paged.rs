@@ -1,15 +1,11 @@
 //! `v8`: paged hierarchy (root page next to the footer, chained child pages). Ported from the
 //! `v7.5-pre` tests; every `v8` file is a `.oct` / `.octattrs` pair.
 
-mod common;
-#[path = "common/v8_fixture.rs"]
-mod v8_fixture;
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Cursor, Read, Seek, SeekFrom};
 
-use common::{COLORS, POINTS, descriptors, repair_index_and_footer, root_origin};
-use v8_fixture::{V8_BLOCK, v8_fixture_block, v8_metadata, v8_options, write_v8_split};
+use crate::common::{COLORS, POINTS, descriptors, repair_index_and_footer, root_origin};
+use crate::v8_fixture::{V8_BLOCK, v8_fixture_block, v8_metadata, v8_options, write_v8_split};
 use viewer_core::{
     AttributeColumn, AttributeDataType, AttributeDescriptor, AttributeValues, BlockId, ColorRgb,
     CoordinateFrame, DatasetMetadata, NodeId, SpatialHierarchy, SpatialNode,

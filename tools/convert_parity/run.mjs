@@ -100,7 +100,12 @@ if (autzen) {
   cases.push({ name: "autzen-v8", input: autzen, multi: false });
   cases.push({ name: "autzen-v8-4w", input: autzen, multi: false, workers: 4 });
 } else {
-  console.log("skip autzen-copc: las-0.11 test data not found in the cargo registry");
+  // A missing file fails unless SKIP_AUTZEN_DATA=1 opts out, so the RGB16 path cannot go unchecked silently.
+  if (process.env.SKIP_AUTZEN_DATA !== "1") {
+    console.error("error: las-0.11 autzen.copc.laz not found in the cargo registry: fetch the crate or set SKIP_AUTZEN_DATA=1");
+    process.exit(1);
+  }
+  console.log("skip autzen-copc: las-0.11 test data not found in the cargo registry (SKIP_AUTZEN_DATA=1)");
   console.log("WARNING: the RGB16 real-colour path was NOT exercised: no autzen-v8* cases ran");
 }
 

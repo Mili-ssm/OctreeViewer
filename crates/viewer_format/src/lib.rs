@@ -37,6 +37,8 @@ mod retired;
 mod slice_cursor;
 mod storage_reader;
 #[cfg(test)]
+extern crate self as viewer_format;
+#[cfg(test)]
 mod test_support;
 mod version;
 mod writer;

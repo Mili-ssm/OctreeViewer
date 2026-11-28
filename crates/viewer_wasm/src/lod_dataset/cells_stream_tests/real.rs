@@ -1,4 +1,4 @@
-//! Streaming and regraft tests on the real belvedere dataset (skipped when it is absent).
+//! Streaming and regraft tests on the real belvedere dataset (fail when it is absent unless `R3_SKIP_REAL_DATA=1`).
 
 use super::*;
 
@@ -66,7 +66,7 @@ fn drawn_cubes_after_dolly(min_side: Option<f64>) -> (usize, f64) {
 /// #103 on real data: with a large minimum and a small px target no cell is drawn below the
 /// minimum (the cut ignored it), and without a minimum the same poses do draw smaller cells.
 #[test]
-#[ignore = "real data (minutes): R3_REQUIRE_REAL_DATA=1 cargo test -p viewer_wasm --profile fast --offline --lib -- --ignored real_belvedere_cells_respect_the_minimum_side"]
+#[ignore = "real data (minutes): cargo test -p viewer_wasm --profile fast --offline --lib -- --ignored real_belvedere_cells_respect_the_minimum_side"]
 fn real_belvedere_cells_respect_the_minimum_side() {
     // Belvedere's cut nodes reach sides/8 of 16 m at this pose: 40 m makes the minimum bind.
     const MIN_SIDE: f64 = 40.0;

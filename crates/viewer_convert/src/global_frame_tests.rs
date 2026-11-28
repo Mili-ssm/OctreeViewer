@@ -2,11 +2,12 @@
 
 use std::{collections::BTreeMap, fs, path::Path};
 
-use las::{Builder, Point, Vlr, Writer, point::Format};
+use las::Vlr;
 use viewer_core::NodeId;
 use viewer_format::{CrsRaw, FormatReader, cell_origin_quanta};
 
 use super::{ConvertOptions, convert_file};
+use crate::test_options::write_las;
 
 const WKT: &str = "PROJCS[\"WGS 84 / UTM zone 32N\",GEOGCS[\"WGS 84\",AUTHORITY[\"EPSG\",\"4326\"]],AUTHORITY[\"EPSG\",\"32632\"]]";
 
@@ -20,39 +21,6 @@ fn vlr(record_id: u16, data: Vec<u8>) -> Vlr {
         record_id,
         description: String::new(),
         data,
-    }
-}
-
-fn write_las(path: &Path, points: &[[f64; 3]], vlrs: Vec<Vlr>) {
-    let mut builder = Builder::from((1, 2));
-    builder.point_format = Format::new(0).unwrap();
-    let offset = |axis: usize| {
-        points
-            .iter()
-            .map(|p| p[axis])
-            .fold(f64::MAX, f64::min)
-            .floor()
-    };
-    let transform = |axis| las::Transform {
-        scale: 0.001,
-        offset: offset(axis),
-    };
-    builder.transforms = las::Vector {
-        x: transform(0),
-        y: transform(1),
-        z: transform(2),
-    };
-    builder.vlrs = vlrs;
-    let mut writer = Writer::from_path(path, builder.into_header().unwrap()).unwrap();
-    for p in points {
-        writer
-            .write_point(Point {
-                x: p[0],
-                y: p[1],
-                z: p[2],
-                ..Point::default()
-            })
-            .unwrap();
     }
 }
 

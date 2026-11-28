@@ -559,3 +559,50 @@ fn real_files_open() {
     }
     println!("real files opened: {count}");
 }
+
+/// V8 fixes the leaf limit at 64 000 points and production options cannot lower it, so the
+/// other tests use test-only small leaves; this one converts above the real limit.
+#[test]
+fn default_options_build_a_multi_level_tree_above_the_leaf_limit() {
+    // A literal on purpose: importing the production constant would move the expectation
+    // together with a changed limit, and the test would stop guarding it.
+    const LEAF_LIMIT: u64 = 64_000;
+    let tmp = test_dir();
+    let input = tmp.path().join("big.las");
+    let output = tmp.path().join("big.oct");
+    let mut builder = Builder::from((1, 2));
+    builder.point_format = Format::new(0).unwrap();
+    let mut writer = Writer::from_path(&input, builder.into_header().unwrap()).unwrap();
+    // Distinct points on a 3D lattice (coincident points are issue #114).
+    for index in 0..=LEAF_LIMIT {
+        writer
+            .write_point(Point {
+                x: (index % 40) as f64,
+                y: (index / 40 % 40) as f64,
+                z: (index / 1600) as f64,
+                ..Point::default()
+            })
+            .unwrap();
+    }
+    drop(writer);
+
+    let report = convert_file(&input, &output, ConvertOptions::default()).unwrap();
+    assert_eq!(report.point_count, LEAF_LIMIT + 1);
+    let reader = FormatReader::new(fs::File::open(&output).unwrap()).unwrap();
+    let hierarchy = reader.metadata().hierarchy();
+    assert!(hierarchy.stats().max_level >= 1);
+    let mut stack = vec![NodeId::new(0)];
+    let mut leaves = 0;
+    let mut leaf_points = 0;
+    while let Some(id) = stack.pop() {
+        if hierarchy.is_leaf(id) {
+            leaves += 1;
+            let points = hierarchy.node(id).unwrap().point_count();
+            leaf_points += points;
+            assert!(points <= LEAF_LIMIT, "leaf {id:?} holds {points} points");
+        }
+        stack.extend_from_slice(hierarchy.child_ids(id));
+    }
+    assert!(leaves >= 2, "expected several leaves, got {leaves}");
+    assert_eq!(leaf_points, LEAF_LIMIT + 1);
+}

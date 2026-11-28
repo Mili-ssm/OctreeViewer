@@ -7,13 +7,14 @@ leyendo el código; las reglas completas viven en [CONTRIBUTING](CONTRIBUTING.md
 
 - `scripts/check.sh` es el único punto de entrada de checks (tests, clippy nativo y wasm32,
   paridad wasm32/nativo, docs, enlaces, índices). Usa `--offline`; tarda minutos: ejecútalo en
-  segundo plano. `FUZZ_CHECK=0` y `CHECK_WASM_BINDINGS=0` omiten pasos que necesitan toolchains extra.
-  Desde un worktree sin `data/datasets/`, `FORMAT_PARITY_REAL_INPUT=<ruta del LAZ de Belvedere>` evita que
-  se omita en silencio la paridad de bloques reales.
+  segundo plano. Un recurso ausente hace fallar; solo una variable de exclusión explícita lo omite.
+  Niveles de test, variables y datos: [CONTRIBUTING, «Tests»](CONTRIBUTING.md#tests).
+  Desde un worktree sin `data/datasets/` ni `target/render-data`, apuntar
+  `FORMAT_PARITY_REAL_INPUT=<ruta del LAZ de Belvedere>` y `RENDER_DATA_DIR=<checkout principal>/target/render-data`.
 - **Sin CI**: los checks se ejecutan solo en local; no añadir workflows de GitHub Actions (decisión del
   propietario, 15-11-2026: proyecto personal, sin gastar minutos).
-- No cubre GPU, probes de navegador ni presentación visual: un cambio en `examples/web-host/`
-  se verifica además con Playwright (flujos, consola, escritorio y móvil).
+- Los tests de GPU exigen un adaptador (uno software vale); un cambio en `examples/web-host/` se verifica además con
+  Playwright. Detalle: [CONTRIBUTING, «Tests»](CONTRIBUTING.md#tests).
 - Toolchain nightly fijado en `rust-toolchain.toml`; subir la fecha es decisión del propietario.
 
 ## Orientarse

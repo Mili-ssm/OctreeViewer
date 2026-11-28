@@ -85,6 +85,21 @@ fn data_file(name: &str) -> Option<PathBuf> {
     glob_first(&pattern)
 }
 
+/// A missing Autzen file fails the test unless `SKIP_AUTZEN_DATA=1` opts out explicitly, so a
+/// machine without the cargo registry copy cannot pass without having run these tests.
+fn autzen_file(name: &str) -> Option<PathBuf> {
+    let found = data_file(name);
+    if found.is_none() {
+        assert!(
+            std::env::var("SKIP_AUTZEN_DATA").as_deref() == Ok("1"),
+            "las-0.11.2 {name} not found in the cargo registry: \
+             fetch the crate or set SKIP_AUTZEN_DATA=1"
+        );
+        eprintln!("SKIPPED: las-0.11.2 {name} not found (SKIP_AUTZEN_DATA=1)");
+    }
+    found
+}
+
 /// Minimal `*` expansion of one path component, to avoid a glob dependency.
 fn glob_first(pattern: &str) -> Option<PathBuf> {
     let (head, tail) = pattern.split_once("/*/")?;
@@ -136,8 +151,7 @@ fn check_file(path: &Path, limit: usize, min_chunks: usize) {
 
 #[test]
 fn autzen_copc_ranges_equal_sequential_read() {
-    let Some(path) = data_file("autzen.copc.laz") else {
-        eprintln!("SKIPPED: las-0.11.2 autzen.copc.laz not found in the cargo registry");
+    let Some(path) = autzen_file("autzen.copc.laz") else {
         return;
     };
     check_file(&path, usize::MAX, 1);
@@ -145,8 +159,7 @@ fn autzen_copc_ranges_equal_sequential_read() {
 
 #[test]
 fn autzen_fixed_chunk_laz_ranges_equal_sequential_read() {
-    let Some(path) = data_file("autzen.laz") else {
-        eprintln!("SKIPPED: las-0.11.2 autzen.laz not found in the cargo registry");
+    let Some(path) = autzen_file("autzen.laz") else {
         return;
     };
     check_file(&path, usize::MAX, 1);

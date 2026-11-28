@@ -6,7 +6,7 @@
 //! Outputs are recorded as FNV-1a hashes captured from the pre-refactor code.
 //! Run with `GOLDEN_DUMP=1 -- --nocapture` to print the current hashes.
 //! The 10^6-node cases and the timing benches are `#[ignore]`d:
-//! `cargo test -p viewer_core --profile fast --test lod_golden -- --ignored --nocapture`.
+//! `cargo test -p viewer_core --profile fast --test lod golden:: -- --ignored --nocapture`.
 use std::time::Instant;
 
 use viewer_core::{
@@ -17,6 +17,13 @@ use viewer_core::{
 };
 
 /// Captured from the code before the frontier refactor (6d67a1d).
+///
+/// Every `waiting` and `waiting-commit` pair hashes the same by design: `update` is `prepare`
+/// plus `commit` and returns the plan `prepare` produced. `commit` only updates planner state
+/// (`retained_nodes`, set when the plan is target-complete or covers an empty planner;
+/// `transition.rs`, `commit`) and cache protection, and `hash_plan` reads neither: it hashes
+/// the returned plan alone. The waiting step is not target-complete, so the commit has nothing
+/// to change there.
 const EXPECTED: &[(&str, u64)] = &[
     ("select/2k/Replacement/overview", 0x7c05_ec4a_61ea_8f52),
     ("select/2k/Replacement/closeup", 0xb623_6e16_a797_a0af),

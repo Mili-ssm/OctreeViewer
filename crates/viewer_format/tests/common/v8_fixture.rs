@@ -1,6 +1,6 @@
 //! V8 fixtures for tests that need a minimal valid `v8` dataset: one root node (so every column is
 //! stored in full) holding every point of the block. Include with
-//! `#[path = "common/v8_fixture.rs"] mod v8_fixture;` next to `mod common;`.
+//! `#[path = "../common/v8_fixture.rs"] mod v8_fixture;` next to `mod common;` (a sibling module).
 #![allow(
     dead_code,
     reason = "each test binary uses a different subset of these helpers"
@@ -14,7 +14,7 @@ use viewer_format::{
     FormatWriterOptions, PointDistanceQuantiles, SourcePointBlock,
 };
 
-use crate::common::{COLORS, POINTS, fixture_attributes, global_metadata, prefix_of};
+use super::common::{COLORS, POINTS, fixture_attributes, global_metadata, prefix_of};
 
 /// The id every `v8` file gives its first block: the file numbers blocks from 0 in node order.
 pub const V8_BLOCK: BlockId = BlockId::new(0);

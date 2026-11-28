@@ -379,7 +379,7 @@ fn lod_scenes(seed: u64) -> Vec<Vec<LodNodeScene>> {
 }
 
 #[test]
-fn cell_mode_matches_the_twin_away_from_the_threshold() {
+fn cell_mode_matches_the_twin_away_from_the_threshold_on_an_adapter() {
     for_each_adapter(CellLimitMode::Auto, |h| {
         if !h.runs_test_pool {
             return false;
@@ -1078,7 +1078,7 @@ fn tally_depths(
 }
 
 #[test]
-fn lod_counters_count_drawn_cells_per_depth() {
+fn lod_counters_count_drawn_cells_per_depth_on_an_adapter() {
     for_each_adapter(CellLimitMode::Auto, |h| {
         if !h.runs_test_pool {
             return false;

@@ -998,7 +998,7 @@ fn depth_margin_dominates_the_derived_bound() {
 /// its unique colour. The error of each pixel must stay within `depth_error_bound_u` at the `rho`
 /// of its cell, so no visible cell can be culled by the margin.
 #[test]
-fn depth_error_stays_within_the_derived_bound_at_worst_case_poses() {
+fn depth_error_stays_within_the_derived_bound_at_worst_case_poses_on_an_adapter() {
     let ulp = 2.0_f64.powi(-24);
     let mut overall = f64::MIN;
     let mut adapters = Vec::new();

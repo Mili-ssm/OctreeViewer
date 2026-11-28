@@ -1,7 +1,7 @@
 // Async split-Blob reader probe; no GPU adapter or viewer renderer is required.
 import init, {
     WasmAsyncFormatReader, WasmAsyncReadBudget, WasmBlockRequestScheduler, WasmVoxelViewer,
-} from "../../../pkg/viewer_wasm.js";
+} from "../../../../pkg/viewer_wasm.js";
 
 function assert(condition, message) {
     if (!condition) throw new Error(message);
@@ -11,9 +11,9 @@ self.onmessage = async ({ data = {} }) => {
     try {
         await init();
         const primary = data.primary
-            ?? await fetch(new URL("../sample-small.oct", import.meta.url)).then(response => response.blob());
+            ?? await fetch(new URL("../../sample-small.oct", import.meta.url)).then(response => response.blob());
         const attributes = data.attributes
-            ?? await fetch(new URL("../sample-small.octattrs", import.meta.url)).then(response => response.blob());
+            ?? await fetch(new URL("../../sample-small.octattrs", import.meta.url)).then(response => response.blob());
         const primaryBytes = new Uint8Array(await primary.arrayBuffer());
 
         const scheduler = new WasmBlockRequestScheduler(2);
@@ -189,8 +189,8 @@ self.onmessage = async ({ data = {} }) => {
             // for the small fixture. The default sample is larger, so it proves the payload reads
             // stay ranged.
             const tailWindowBytes = 1024 * 1024;
-            const largePrimary = await fetch(new URL("../sample-v8.oct", import.meta.url)).then(r => r.blob());
-            const largeAttributes = await fetch(new URL("../sample-v8.octattrs", import.meta.url)).then(r => r.blob());
+            const largePrimary = await fetch(new URL("../../sample-v8.oct", import.meta.url)).then(r => r.blob());
+            const largeAttributes = await fetch(new URL("../../sample-v8.octattrs", import.meta.url)).then(r => r.blob());
             assert(largePrimary.size > tailWindowBytes, "default sample no longer exceeds the tail window");
             const largeReader = await WasmAsyncFormatReader.open(largePrimary, largeAttributes);
             const largePlan = largeReader.planRead(0n, "positions");
