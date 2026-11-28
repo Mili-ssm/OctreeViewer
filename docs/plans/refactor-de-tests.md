@@ -1,6 +1,6 @@
 # Refactorización de la suite de tests
 
-Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2
+Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -103,12 +103,12 @@ Fuera de alcance: arreglar #114 y decidir el estado de RF-22/RF-25 (trabajo de p
 **Interfaces:**
 - Produces: `pub(crate) enum StatValue { Number(f64), Bool(bool), Text(String), Null }` y `pub(crate) fn cell_stats_entries(…) -> Vec<(&'static str, StatValue)>` en `cells_glue.rs`, que ya compila bajo `cfg(any(target_arch = "wasm32", test))` (`lib.rs:8-9`), así no aparece `dead_code` en el clippy nativo. `add_cells_stats` solo convierte cada entrada a `JsValue`.
 
-- [ ] **Step 1:** Test nativo `cell_stats_keys_match_the_shared_json`: con stats por defecto y con stats que rellenan todos los `Option`, el conjunto `(clave, tipo, nullable)` de `cell_stats_entries` coincide con el JSON (`include_str!`); el mensaje lista sobrantes y ausentes.
-- [ ] **Step 2:** Ejecutarlo → FAIL (la función no existe).
-- [ ] **Step 3:** Implementar `cell_stats_entries` y reescribir `add_cells_stats` sobre ella sin cambiar claves, valores ni orden; generar el JSON con las 26 claves que emite hoy `add_cells_stats` (`cutDigestAtRest`, `cutApply` y `continuityMinSide` son `nullable`).
-- [ ] **Step 4:** `cargo test -p viewer_wasm --profile fast --offline --lib cell_stats` → PASS; `cargo clippy -p viewer_wasm --all-targets --offline -- -D warnings` y `cargo clippy -p viewer_wasm --target wasm32-unknown-unknown --offline -- -D warnings` → OK.
-- [ ] **Step 5:** El test Node y la probe leen el JSON (`fs.readFileSync` relativo a `import.meta.url`); el mock `realCellStats` y la comparación de `:893` se construyen a partir del JSON, no de una lista. `node --test examples/web-host/tests/cells-protocol.test.mjs` → PASS. Probar que muerde: quitar una clave del JSON → fallan el test Rust y el Node; restaurarla.
-- [ ] **Step 6:** Commit `test: share the cell stats key contract between Rust and the web host`.
+- [x] **Step 1:** Test nativo `cell_stats_keys_match_the_shared_json`: con stats por defecto y con stats que rellenan todos los `Option`, el conjunto `(clave, tipo, nullable)` de `cell_stats_entries` coincide con el JSON (`include_str!`); el mensaje lista sobrantes y ausentes.
+- [x] **Step 2:** Ejecutarlo → FAIL (la función no existe).
+- [x] **Step 3:** Implementar `cell_stats_entries` y reescribir `add_cells_stats` sobre ella sin cambiar claves, valores ni orden; generar el JSON con las 26 claves que emite hoy `add_cells_stats` (`cutDigestAtRest`, `cutApply` y `continuityMinSide` son `nullable`).
+- [x] **Step 4:** `cargo test -p viewer_wasm --profile fast --offline --lib cell_stats` → PASS; `cargo clippy -p viewer_wasm --all-targets --offline -- -D warnings` y `cargo clippy -p viewer_wasm --target wasm32-unknown-unknown --offline -- -D warnings` → OK.
+- [x] **Step 5:** El test Node y la probe leen el JSON (`fs.readFileSync` relativo a `import.meta.url`); el mock `realCellStats` y la comparación de `:893` se construyen a partir del JSON, no de una lista. `node --test examples/web-host/tests/cells-protocol.test.mjs` → PASS. Probar que muerde: quitar una clave del JSON → fallan el test Rust y el Node; restaurarla.
+- [x] **Step 6:** Commit `test: share the cell stats key contract between Rust and the web host`.
 
 ### Task 4: Fake pool levels keep page identity outside the page box
 
