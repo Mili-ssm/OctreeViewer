@@ -1,6 +1,6 @@
 # Refactorización de la suite de tests
 
-Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3, 4, 5, 6, 7, 8
+Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3, 4, 5, 6, 7, 8, 9
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -197,12 +197,12 @@ Fuera de alcance: arreglar #114 y decidir el estado de RF-22/RF-25 (trabajo de p
 - Modify: `crates/viewer_format/src/test_support.rs`, `crates/viewer_format/tests/common/v8_fixture.rs` (una copia)
 - Modify: `crates/viewer_convert/src/paged_tests.rs:17`, `global_frame_tests.rs:26` y variantes de `write_las`
 
-- [ ] **Step 1:** Recuento de referencia de los tres crates, con features por defecto y con `--all-features` (hay tests bajo `#[cfg(feature)]`, p. ej. `reader_v8.rs:26`, `v8_codecs.rs:188`).
-- [ ] **Step 2:** Unir los cuatro `lod*.rs` y los seis `*v8*.rs` en un binario cada uno, sin cambiar nombres de test salvo el prefijo de módulo; editar `ALLOWED_PATHS` de forma explícita (sin entradas obsoletas).
-- [ ] **Step 3:** Una sola copia del fixture V8. Si se expone con una feature `test-support`, prohibido usar `required-features` en los binarios de test (el paso de features por defecto los saltaría en silencio); si hace falta una dev-dependency de sí mismo, añadir la arista a `ALLOWED_EDGES` y justificarla. Documentar qué divergencia había y cuál se conserva.
-- [ ] **Step 4:** Un único `write_las` parametrizado en `viewer_convert` para las variantes que solo cambian datos.
-- [ ] **Step 5:** Mismos recuentos que el paso 1; suite de los tres crates → PASS; `python3 scripts/check_layout.py` → OK.
-- [ ] **Step 6:** Commit `refactor: one binary per integration area and one copy of each fixture`.
+- [x] **Step 1:** Recuento de referencia de los tres crates, con features por defecto y con `--all-features` (hay tests bajo `#[cfg(feature)]`, p. ej. `reader_v8.rs:26`, `v8_codecs.rs:188`).
+- [x] **Step 2:** Unir los cuatro `lod*.rs` y los seis `*v8*.rs` en un binario cada uno, sin cambiar nombres de test salvo el prefijo de módulo; editar `ALLOWED_PATHS` de forma explícita (sin entradas obsoletas).
+- [x] **Step 3:** Una sola copia del fixture V8. Si se expone con una feature `test-support`, prohibido usar `required-features` en los binarios de test (el paso de features por defecto los saltaría en silencio); si hace falta una dev-dependency de sí mismo, añadir la arista a `ALLOWED_EDGES` y justificarla. Documentar qué divergencia había y cuál se conserva.
+- [x] **Step 4:** Un único `write_las` parametrizado en `viewer_convert` para las variantes que solo cambian datos.
+- [x] **Step 5:** Mismos recuentos que el paso 1; suite de los tres crates → PASS; `python3 scripts/check_layout.py` → OK.
+- [x] **Step 6:** Commit `refactor: one binary per integration area and one copy of each fixture`.
 
 ### Task 10: Separate the web-host test kinds
 
