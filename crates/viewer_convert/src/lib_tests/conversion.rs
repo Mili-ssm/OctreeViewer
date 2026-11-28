@@ -564,6 +564,8 @@ fn real_files_open() {
 /// other tests use test-only small leaves; this one converts above the real limit.
 #[test]
 fn default_options_build_a_multi_level_tree_above_the_leaf_limit() {
+    // A literal on purpose: importing the production constant would move the expectation
+    // together with a changed limit, and the test would stop guarding it.
     const LEAF_LIMIT: u64 = 64_000;
     let tmp = test_dir();
     let input = tmp.path().join("big.las");
@@ -591,13 +593,16 @@ fn default_options_build_a_multi_level_tree_above_the_leaf_limit() {
     assert!(hierarchy.stats().max_level >= 1);
     let mut stack = vec![NodeId::new(0)];
     let mut leaves = 0;
+    let mut leaf_points = 0;
     while let Some(id) = stack.pop() {
         if hierarchy.is_leaf(id) {
             leaves += 1;
             let points = hierarchy.node(id).unwrap().point_count();
+            leaf_points += points;
             assert!(points <= LEAF_LIMIT, "leaf {id:?} holds {points} points");
         }
         stack.extend_from_slice(hierarchy.child_ids(id));
     }
     assert!(leaves >= 2, "expected several leaves, got {leaves}");
+    assert_eq!(leaf_points, LEAF_LIMIT + 1);
 }
