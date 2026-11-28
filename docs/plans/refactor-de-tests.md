@@ -1,6 +1,6 @@
 # Refactorización de la suite de tests
 
-Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1
+Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -86,12 +86,12 @@ Fuera de alcance: arreglar #114 y decidir el estado de RF-22/RF-25 (trabajo de p
 **Interfaces:**
 - Produces: `pub fn format_reader(data: &[u8])`, `pub fn paged_reader(data: &[u8])`, `pub fn las_preflight(data: &[u8])` en `octree_viewer_fuzz`.
 
-- [ ] **Step 1:** Mover sin cambios el cuerpo de cada `fuzz_target!` a su función; el objetivo queda en una línea que la llama. `cargo check --manifest-path fuzz/Cargo.toml --offline` → OK.
-- [ ] **Step 2:** `corpus_replay.rs`, un test por objetivo (`format_reader_corpus_never_panics`, …): recorre solo los ficheros **seguidos por git** de `fuzz/corpus/<objetivo>/` (los nombres que admite `fuzz/.gitignore`: `seed-las-*`, `seed-laz-*`, `seed-sample*`) más todo `fuzz/regressions/<objetivo>/`, en orden de nombre; imprime cada nombre antes de procesarlo y afirma que hay al menos un fichero. Así el gate significa lo mismo en cualquier checkout; el corpus local completo (1 814 LAS, 354 s en debug) no entra.
-- [ ] **Step 3:** Probar que falla: `panic!` temporal en `format_reader` para la entrada de una semilla concreta → FAIL nombrando esa semilla; quitarlo.
-- [ ] **Step 4:** `cargo test --manifest-path fuzz/Cargo.toml --offline --release --tests` → PASS; anotar el tiempo (límite: el gate no crece más de 3 min).
-- [ ] **Step 5:** Paso `fuzz corpus replay` en `check.sh` (en `--release`, dentro del bloque `FUZZ_CHECK`); `fuzz/.gitignore` sigue `regressions/`; `fuzz/README.md` explica que una entrada que rompió un lector se copia a `fuzz/regressions/<objetivo>/` y que el replay comprueba el CRC (bajo `cfg(fuzzing)` no), así que protege de pánicos, no explora.
-- [ ] **Step 6:** Commit `test: replay the tracked fuzz corpus in the gate`.
+- [x] **Step 1:** Mover sin cambios el cuerpo de cada `fuzz_target!` a su función; el objetivo queda en una línea que la llama. `cargo check --manifest-path fuzz/Cargo.toml --offline` → OK.
+- [x] **Step 2:** `corpus_replay.rs`, un test por objetivo (`format_reader_corpus_never_panics`, …): recorre solo los ficheros **seguidos por git** de `fuzz/corpus/<objetivo>/` (los nombres que admite `fuzz/.gitignore`: `seed-las-*`, `seed-laz-*`, `seed-sample*`) más todo `fuzz/regressions/<objetivo>/`, en orden de nombre; imprime cada nombre antes de procesarlo y afirma que hay al menos un fichero. Así el gate significa lo mismo en cualquier checkout; el corpus local completo (1 814 LAS, 354 s en debug) no entra.
+- [x] **Step 3:** Probar que falla: `panic!` temporal en `format_reader` para la entrada de una semilla concreta → FAIL nombrando esa semilla; quitarlo.
+- [x] **Step 4:** `cargo test --manifest-path fuzz/Cargo.toml --offline --release --tests` → PASS; anotar el tiempo (límite: el gate no crece más de 3 min).
+- [x] **Step 5:** Paso `fuzz corpus replay` en `check.sh` (en `--release`, dentro del bloque `FUZZ_CHECK`); `fuzz/.gitignore` sigue `regressions/`; `fuzz/README.md` explica que una entrada que rompió un lector se copia a `fuzz/regressions/<objetivo>/` y que el replay comprueba el CRC (bajo `cfg(fuzzing)` no), así que protege de pánicos, no explora.
+- [x] **Step 6:** Commit `test: replay the tracked fuzz corpus in the gate`.
 
 ### Task 3: One source for the cell stats keys
 
