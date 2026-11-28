@@ -13,8 +13,8 @@ leyendo el código; las reglas completas viven en [CONTRIBUTING](CONTRIBUTING.md
   `FORMAT_PARITY_REAL_INPUT=<ruta del LAZ de Belvedere>` y `RENDER_DATA_DIR=<checkout principal>/target/render-data`.
 - **Sin CI**: los checks se ejecutan solo en local; no añadir workflows de GitHub Actions (decisión del
   propietario, 15-11-2026: proyecto personal, sin gastar minutos).
-- Exige un adaptador GPU (uno software vale; `-- --skip adapter` omite esos tests). No cubre probes de navegador ni presentación visual: un cambio en `examples/web-host/`
-  se verifica además con Playwright (flujos, consola, escritorio y móvil).
+- Los tests de GPU exigen un adaptador (uno software vale); un cambio en `examples/web-host/` se verifica además con
+  Playwright. Detalle: [CONTRIBUTING, «Tests»](CONTRIBUTING.md#tests).
 - Toolchain nightly fijado en `rust-toolchain.toml`; subir la fecha es decisión del propietario.
 
 ## Orientarse

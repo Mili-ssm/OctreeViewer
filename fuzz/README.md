@@ -3,7 +3,7 @@
 Busca de forma mecánica entradas que nuestros parsers endurecidos aceptan y luego hacen entrar
 en pánico o sobreasignar memoria. Crate aparte (`[workspace]` propio y `Cargo.lock` propio): no
 forma parte del workspace ni de CI; `scripts/check.sh` comprueba que compila, que está
-formateado y que reproduce las semillas versionadas y `regressions/` (`FUZZ_CHECK=0` lo omite).
+formateado y que reproduce las semillas versionadas y `regressions/` (cómo omitirlo: [Datos de prueba](../CONTRIBUTING.md#datos-de-prueba)).
 El cuerpo de cada objetivo vive en `src/lib.rs` (`format_reader`, `paged_reader`, `las_preflight`);
 `fuzz_targets/*` solo lo llama, y `tests/corpus_replay.rs` lo reutiliza.
 
