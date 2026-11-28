@@ -36,9 +36,17 @@ function leafPose(metadata) {
     const eye = LEAF_CASE.eye.map((v, axis) => metadata.coordinateOrigin[axis] + v);
     return { position: eye, target: eye.map((v, axis) => v + side / 16 * LEAF_CASE.direction[axis]) };
 }
+const CELL_STATS_KEYS = JSON.parse(fs.readFileSync(new URL("../../../crates/viewer_wasm/cell-stats-keys.json", import.meta.url), "utf8")).map(({ key }) => key);
+// Recorded per mode: contract keys plus `cpuCoarsened` / `gpuCoarsened`, which come from the planner stats
+// (not `add_cells_stats`), so they are not in the JSON.
 const KEYS = ["cutApply", "cutDigestAtRest", "cellsBusy", "poolStages", "poolNodesWithoutLevel", "poolCoarsened", "cpuCoarsened", "gpuCoarsened",
     "poolOverflow", "poolResidentPages", "cellNodesReceivedTotal", "continuity", "continuityFactor", "continuityMinSide", "cellPath"];
-const statsOf = lod => Object.fromEntries(KEYS.map(key => [key, lod?.[key] ?? null]));
+const missingStatsKeys = new Set();
+// A key missing from a non-empty `lod` is drift (reported as a probe failure), not null.
+const statsOf = lod => Object.fromEntries(KEYS.map(key => {
+    if (lod && Object.keys(lod).length && CELL_STATS_KEYS.includes(key) && !(key in lod)) missingStatsKeys.add(key);
+    return [key, lod?.[key] ?? null];
+}));
 
 const { chromium } = createRequire(PLAYWRIGHT_CORE)("playwright-core");
 const consoleMessages = [];
@@ -125,4 +133,8 @@ fs.mkdirSync(path.dirname(path.resolve(output)), { recursive: true });
 fs.writeFileSync(output, JSON.stringify(report, null, 2) + "\n");
 console.log(JSON.stringify(report.poses.map(p => ({ pose: p.label, literalMs: p.literal.settleMs, continuityMs: p.continuity.settleMs, minSide: p.continuity.stats.continuityMinSide, builds: p.buildsOnToggle, back: p.backToLiteral.sameDigest })))
     + ` errors ${consoleMessages.length}${report.error ? " ERROR" : ""}`);
+if (missingStatsKeys.size) {
+    console.error(`cell stats keys missing from the stats (drift from cell-stats-keys.json): ${[...missingStatsKeys].join(", ")}`);
+    process.exitCode = 1;
+}
 if (report.error || report.poses.length < poseNames.length) process.exitCode = 1;

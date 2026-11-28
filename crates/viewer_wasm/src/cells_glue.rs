@@ -222,7 +222,6 @@ pub(crate) struct CellsStats {
 }
 
 /// One value of the `cellStats` object, before it becomes a `JsValue`.
-#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum StatValue {
     Number(f64),
     Bool(bool),

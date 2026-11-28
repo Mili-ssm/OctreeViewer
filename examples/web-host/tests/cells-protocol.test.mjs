@@ -45,8 +45,12 @@ const realCellStats = (overrides = {}) => ({
 const NOT_ENABLED = "the cells path is not enabled";
 
 test("the cell stats keys the web host reads are in the shared contract", () => {
-    // viewer-worker.js (detail target reached, stuck guard, rest digest) and the cells probe.
-    const read = ["cellsBusy", "cutApply", "cutDigestAtRest", "poolResidentPages", "poolNodesWithoutLevel", "poolCoarsened", "poolStages"];
+    // Keys read off the cell stats object by the non-test host sources: benchmark-metrics.mjs (target reached,
+    // LOD panel), viewer-worker.js (stuck guard, rest digest, coverage, minimum side), main.js (`__renderBench`
+    // stats accessors) and viewer-api.mjs (loading flag). Removing one from the contract must fail here.
+    const read = ["cellPath", "cellsBusy", "cutApply", "cutDigestAtRest", "viewEpoch", "cutEpochSent", "cutEpochApplied",
+        "queuedNodeCells", "poolCapacityPages", "poolStages", "poolNodesWithoutLevel", "poolCoarsened", "poolResidentPages",
+        "poolUploadedBytes", "wasmLinearMemoryBytes", "continuity", "continuityMinSide", "minLength"];
     assert.deepEqual(read.filter(key => !REAL_CELL_STATS_KEYS.includes(key)), []);
 });
 
@@ -894,6 +898,7 @@ test("with cells off the build metrics and the render metrics keep their old sha
     on.send("metrics");
     await on.settle();
     const metrics = on.posted.find(item => item.type === "metrics").metrics;
+    // The build worker forwards the builder's `cellStats()` in its metrics message without dropping keys.
     assert.deepEqual(Object.keys(metrics.cellStats).sort(), [...REAL_CELL_STATS_KEYS].sort());
     assert.equal(metrics.build.cellUpdates, 1);
     const render = await runRenderWorker({ cells: false });
@@ -926,6 +931,7 @@ test("build-side and render-side cell stats merge: the driver's keys win, the pl
     assert.deepEqual(stats.pendingBlockIds, ["4"], "planner stats are kept");
     assert.equal(stats.builtNodes, 2);
     assert.equal(stats.cellsBusy, true, "the builder still waits for a block");
+    // The render worker's merge of build-side and render-side stats keeps every key of the contract.
     for (const key of REAL_CELL_STATS_KEYS) assert.ok(key in stats, key);
 });
 
