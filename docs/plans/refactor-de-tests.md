@@ -1,6 +1,6 @@
 # Refactorización de la suite de tests
 
-Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3, 4, 5
+Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3, 4, 5, 6
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -151,12 +151,12 @@ Fuera de alcance: arreglar #114 y decidir el estado de RF-22/RF-25 (trabajo de p
 - Test: `crates/viewer_convert/src/lib_tests/` (fichero existente de conversiones, o módulo nuevo hermano)
 - Test: `crates/viewer_core/tests/lod_golden.rs`; `crates/viewer_render_wgpu/src/cells/node_cells_tests.rs:540`
 
-- [ ] **Step 1:** Test `default_options_build_a_multi_level_tree_above_the_leaf_limit`: 64 001 puntos sintéticos distintos con `ConvertOptions` de producción (sin `test_options`) → más de un nivel y ninguna hoja con más de 64 000 puntos. Si tarda más de 10 s con `--profile fast`, `#[ignore = "<comando>"]` y anotarlo.
-- [ ] **Step 2:** Averiguar por qué `waiting` y `waiting-commit` dan el mismo hash en los cuatro escenarios (`lod_golden.rs:34-98`). Si el commit no cambia la selección por diseño, comentarlo sobre la tabla; si el harness hashea lo mismo en ambos, corregirlo y regenerar solo esos hashes, explicándolo en el commit.
-- [ ] **Step 3:** Probar que las goldens muerden: invertir temporalmente un desempate de la prioridad LOD → falla al menos un golden; restaurar y anotar qué se alteró.
-- [ ] **Step 4:** `node_cells_tests.rs:540`: aserción sobre el valor devuelto en lugar de `is_ok()`.
-- [ ] **Step 5:** `cargo test -p viewer_convert -p viewer_core -p viewer_render_wgpu --profile fast --offline` → PASS.
-- [ ] **Step 6:** Commit `test: cover the production leaf limit and prove the LOD goldens can fail`.
+- [x] **Step 1:** Test `default_options_build_a_multi_level_tree_above_the_leaf_limit`: 64 001 puntos sintéticos distintos con `ConvertOptions` de producción (sin `test_options`) → más de un nivel y ninguna hoja con más de 64 000 puntos. Si tarda más de 10 s con `--profile fast`, `#[ignore = "<comando>"]` y anotarlo.
+- [x] **Step 2:** Averiguar por qué `waiting` y `waiting-commit` dan el mismo hash en los cuatro escenarios (`lod_golden.rs:34-98`). Si el commit no cambia la selección por diseño, comentarlo sobre la tabla; si el harness hashea lo mismo en ambos, corregirlo y regenerar solo esos hashes, explicándolo en el commit.
+- [x] **Step 3:** Probar que las goldens muerden: invertir temporalmente un desempate de la prioridad LOD → falla al menos un golden; restaurar y anotar qué se alteró.
+- [x] **Step 4:** `node_cells_tests.rs:540`: aserción sobre el valor devuelto en lugar de `is_ok()`.
+- [x] **Step 5:** `cargo test -p viewer_convert -p viewer_core -p viewer_render_wgpu --profile fast --offline` → PASS.
+- [x] **Step 6:** Commit `test: cover the production leaf limit and prove the LOD goldens can fail`.
 
 ### Task 7: GPU tests fail without an adapter and share a name token
 
