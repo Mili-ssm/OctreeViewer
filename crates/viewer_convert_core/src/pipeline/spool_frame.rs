@@ -543,6 +543,29 @@ mod tests {
     }
 
     #[test]
+    fn tiled_transpose_matches_the_per_byte_reference_at_tile_edges() {
+        for record_bytes in [1, 13, 54] {
+            for count in [0, 1, 63, 64, 65, 127, 129, MAX_FRAME_RECORDS] {
+                let records: Vec<u8> = (0..count * record_bytes)
+                    .map(|i| (i.wrapping_mul(131) ^ (i >> 7)) as u8)
+                    .collect();
+                let mut expected = vec![0; records.len()];
+                for record in 0..count {
+                    for plane in 0..record_bytes {
+                        expected[plane * count + record] = records[record * record_bytes + plane];
+                    }
+                }
+                let mut planes = vec![0; records.len()];
+                transpose(&records, &mut planes, record_bytes, true);
+                assert_eq!(planes, expected, "to planes, {record_bytes} x {count}");
+                let mut back = vec![0; records.len()];
+                transpose(&planes, &mut back, record_bytes, false);
+                assert_eq!(back, records, "from planes, {record_bytes} x {count}");
+            }
+        }
+    }
+
+    #[test]
     fn compressed_payload_holds_byte_planes() {
         for record_bytes in [42, 54] {
             let records = structured(780, record_bytes);
