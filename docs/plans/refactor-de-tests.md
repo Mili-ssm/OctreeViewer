@@ -1,6 +1,6 @@
 # Refactorización de la suite de tests
 
-Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3, 4, 5, 6, 7, 8, 9
+Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -211,12 +211,12 @@ Fuera de alcance: arreglar #114 y decidir el estado de RF-22/RF-25 (trabajo de p
 - Move: los 12 `examples/web-host/tests/*.browser.mjs` y sus `.html` → `examples/web-host/tests/browser/`
 - Modify: `scripts/check.sh:66-67`, `examples/web-host/README.md`, `examples/web-host/PROBES.md`, `examples/web-host/probes/probe-surface-memory.mjs:78`, imports relativos (`../../../pkg/viewer_wasm.js`, `new URL("../sample-small.oct", import.meta.url)`, `../support/`) y enlaces de `docs/records/` (excepción de enlaces rotos)
 
-- [ ] **Step 1:** Listar con `grep -rn` todas las referencias a cada fichero que se mueve (incluido `docs/records/`) y moverlos con `git mv`; ajustar imports, URLs relativas, rutas fijas y enlaces.
-- [ ] **Step 2:** `node --test examples/web-host/tests/*.test.mjs` sigue encontrando los mismos 20 ficheros y 269 tests; ningún `.browser.mjs` queda en `tests/`.
-- [ ] **Step 3:** Verificar con Playwright, sirviendo el repo como lo describe `PROBES.md`, que cada probe movida carga sin errores de import ni `fetch` 404 en consola (no basta `node --check`, que no resuelve imports).
-- [ ] **Step 4:** Tabla en `PROBES.md` de las probes de `tests/browser/`: fichero, qué comprueba y cómo se ejecuta.
-- [ ] **Step 5:** `python3 scripts/check_docs_links.py` → OK.
-- [ ] **Step 6:** Commit `refactor: separate web-host browser probes and spikes from the node tests`.
+- [x] **Step 1:** Listar con `grep -rn` todas las referencias a cada fichero que se mueve (incluido `docs/records/`) y moverlos con `git mv`; ajustar imports, URLs relativas, rutas fijas y enlaces.
+- [x] **Step 2:** `node --test examples/web-host/tests/*.test.mjs` sigue encontrando los mismos 20 ficheros y 270 tests; ningún `.browser.mjs` queda en `tests/`.
+- [x] **Step 3:** Verificar con Playwright, sirviendo el repo como lo describe `PROBES.md`, que cada probe movida carga sin errores de import ni `fetch` 404 en consola (no basta `node --check`, que no resuelve imports).
+- [x] **Step 4:** Tabla en `PROBES.md` de las probes de `tests/browser/`: fichero, qué comprueba y cómo se ejecuta.
+- [x] **Step 5:** `python3 scripts/check_docs_links.py` → OK.
+- [x] **Step 6:** Commit `refactor: separate web-host browser probes and spikes from the node tests`.
 
 ### Task 11: Document the test tiers
 
