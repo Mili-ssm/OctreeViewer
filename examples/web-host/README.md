@@ -100,14 +100,8 @@ guarded by checks that fail the script if an unversioned reference remains.
   `file://` modules. The single-origin demo needs no permissive CORS headers.
   [Reference: JavaScript modules and local testing (MDN)](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Modules).
 
-Automated regressions (from the root, Python 3 and Node.js):
-
-```bash
-node examples/web-host/tests/demo-bootstrap.test.mjs
-python3 -m unittest discover -s examples/web-host/tests -p 'test_*.py'
-```
-
-They cover the preventive block of external loads under `file://`, the modular HTTP/HTTPS startup,
+Automated regressions: the Node and Python commands are in the
+[test tiers](../../CONTRIBUTING.md#tests) (Node.js and Python 3, from the root). They cover the preventive block of external loads under `file://`, the modular HTTP/HTTPS startup,
 and the generation/syntax of the runtime and both self-contained workers. They do not replace a
 WebGPU rendering test in Chrome/Firefox: open the generated package by double click, load the
 sample and check the console; also check startup from localhost.
@@ -459,8 +453,7 @@ Use
 These APIs copy across JS/WASM memory; the local-format viewing path reads selected blocks directly in
 Rust and avoids materializing the full file in JS.
 
-Run the host-side tests with `node --test examples/web-host/tests/*.test.mjs` and
-`python3 -m unittest discover -s examples/web-host/tests -p 'test_*.py'`. They cover request/resource
+The host-side tests (commands in the [test tiers](../../CONTRIBUTING.md#tests)) cover request/resource
 caps, worker failure cleanup, benchmark-window metrics and filtering/aggregation of exported runs.
 Browser interaction, real GPU timing and cancellation during a local file read still need
 a real browser check; no native or mocked timing should be reported as browser FPS.

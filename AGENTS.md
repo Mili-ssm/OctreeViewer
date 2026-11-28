@@ -7,17 +7,13 @@ leyendo el código; las reglas completas viven en [CONTRIBUTING](CONTRIBUTING.md
 
 - `scripts/check.sh` es el único punto de entrada de checks (tests, clippy nativo y wasm32,
   paridad wasm32/nativo, docs, enlaces, índices). Usa `--offline`; tarda minutos: ejecútalo en
-  segundo plano. Un recurso ausente hace fallar; solo una exclusión explícita lo omite, y el resumen la
-  muestra como `skip`: `CHECK_WASM_BINDINGS=0` (CLI `wasm-bindgen`, que ausente o de otra versión falla),
-  `R3_SKIP_REAL_DATA=1` (datos de render de `viewer_wasm`), `CHECK_REAL_BLOCKS=0` (paridad de bloques
-  reales de Belvedere) y `SKIP_AUTZEN_DATA=1` (ficheros Autzen del registro de cargo); `FUZZ_CHECK=0`
-  omite el fuzz (toolchain extra). Detalle en [CONTRIBUTING](CONTRIBUTING.md#checks).
+  segundo plano. Un recurso ausente hace fallar; solo una variable de exclusión explícita lo omite.
+  Niveles de test, variables y datos: [CONTRIBUTING, «Tests»](CONTRIBUTING.md#tests).
   Desde un worktree sin `data/datasets/` ni `target/render-data`, apuntar
-  `FORMAT_PARITY_REAL_INPUT=<ruta del LAZ de Belvedere>` y `RENDER_DATA_DIR=<checkout principal>/target/render-data`
-  (`FORMAT_PARITY_REAL_INPUT` solo cambia la ruta; si falta, falla).
+  `FORMAT_PARITY_REAL_INPUT=<ruta del LAZ de Belvedere>` y `RENDER_DATA_DIR=<checkout principal>/target/render-data`.
 - **Sin CI**: los checks se ejecutan solo en local; no añadir workflows de GitHub Actions (decisión del
   propietario, 15-11-2026: proyecto personal, sin gastar minutos).
-- Ejecuta los tests de GPU y exige un adaptador (uno software, p. ej. llvmpipe, vale; sin ninguno fallan; llevan `adapter` en el nombre: `-- --skip adapter` los omite). No cubre probes de navegador ni presentación visual: un cambio en `examples/web-host/`
+- Exige un adaptador GPU (uno software vale; `-- --skip adapter` omite esos tests). No cubre probes de navegador ni presentación visual: un cambio en `examples/web-host/`
   se verifica además con Playwright (flujos, consola, escritorio y móvil).
 - Toolchain nightly fijado en `rust-toolchain.toml`; subir la fecha es decisión del propietario.
 
