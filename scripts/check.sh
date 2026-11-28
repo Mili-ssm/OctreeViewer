@@ -105,7 +105,7 @@ step "docs links" python3 scripts/check_docs_links.py
 step "docs index" python3 scripts/check_docs_index.py
 step "layout" python3 scripts/check_layout.py
 step "version literals" bash scripts/check_version_literals.sh
-# The fuzz crate is outside the workspace; FUZZ_CHECK=0 skips both steps (no nightly/C++ toolchain).
+# The fuzz crate is outside the workspace; FUZZ_CHECK=0 skips all its steps (no nightly/C++ toolchain).
 if [ "${FUZZ_CHECK:-1}" = "0" ]; then
   echo
   echo "=== fuzz crate: skipped (FUZZ_CHECK=0) ==="
@@ -113,6 +113,7 @@ if [ "${FUZZ_CHECK:-1}" = "0" ]; then
 else
   step "fuzz fmt" cargo fmt --manifest-path fuzz/Cargo.toml -- --check
   step "fuzz check" cargo check --manifest-path fuzz/Cargo.toml --offline
+  step "fuzz corpus replay" cargo test --manifest-path fuzz/Cargo.toml --offline --release --tests
 fi
 # Working tree + index vs HEAD (committed history is not re-checked).
 step "git diff --check" git diff --check HEAD

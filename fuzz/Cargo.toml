@@ -16,6 +16,10 @@ viewer_core = { path = "../crates/viewer_core" }
 viewer_format = { path = "../crates/viewer_format" }
 las = { version = "0.11.1", default-features = false, features = ["laz", "laz-parallel"] }
 
+[lib]
+path = "src/lib.rs"
+doc = false
+
 [[bin]]
 name = "fuzz_format_reader"
 path = "fuzz_targets/fuzz_format_reader.rs"
