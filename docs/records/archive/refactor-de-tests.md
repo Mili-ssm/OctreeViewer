@@ -1,11 +1,11 @@
 # Refactorización de la suite de tests
 
-Estado: en curso · 28-11-2026 · rama `refactor/tests`; en ejecución; tareas hechas: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
+Estado: completado · 28-11-2026 · rama `refactor/tests`; tareas 1–11 hechas, `scripts/check.sh` completo en verde (26 pasos, sin exclusiones)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** que la suite pruebe lo que se publica, que ningún paso o test pase sin ejecutarse y que la organización
-permita un ciclo rápido, según la [auditoría del 28-11-2026](../records/benchmarks/AUDITORIA_TESTS_28-11-2026.md).
+permita un ciclo rápido, según la [auditoría del 28-11-2026](../benchmarks/AUDITORIA_TESTS_28-11-2026.md).
 
 **Architecture:** primero el gate deja de dar verdes falsos (datos reales, bindings, GPU); después se cierran huecos
 de cobertura (fuzz, contrato de stats, tope del pool, hojas de producción); por último se reorganizan ficheros y se
@@ -14,7 +14,7 @@ documentan los niveles. Cada tarea es un commit independiente en `refactor/tests
 **Tech Stack:** Rust nightly (`rust-toolchain.toml`), `cargo test --profile fast`, Node `node --test`, Python
 `unittest`, bash, Playwright (solo tarea 10).
 
-**Spec:** [registro de la auditoría](../records/benchmarks/AUDITORIA_TESTS_28-11-2026.md) (hallazgos con
+**Spec:** [registro de la auditoría](../benchmarks/AUDITORIA_TESTS_28-11-2026.md) (hallazgos con
 `fichero:línea` en la revisión `3c8a654`).
 
 ## Decisiones del propietario (28-11-2026)
@@ -223,10 +223,10 @@ Fuera de alcance: arreglar #114 y decidir el estado de RF-22/RF-25 (trabajo de p
 **Files:**
 - Modify: `CONTRIBUTING.md` (nueva sección «Tests»), `examples/web-host/README.md:107`, `:462`
 
-- [ ] **Step 1:** Sección «Tests» de `CONTRIBUTING.md`, con una tabla de niveles: comando, alcance, duración típica (de la auditoría o medida) y requisitos. Niveles: edición (`cargo test -p <crate> --lib --profile fast --offline <filtro>`), integración por crate, gate completo (`scripts/check.sh`), Node, Python, replay de fuzz, GPU (token `adapter`, `REQUIRE_REAL_GPU`), ignorados por grupo (datos reales, bench, diagnóstico, #114), probes de navegador. Las variables de exclusión aparecen solo aquí; «Checks» y `AGENTS.md` enlazan a esta sección.
-- [ ] **Step 2:** Los comandos repetidos del README del host enlazan a la sección nueva.
-- [ ] **Step 3:** `python3 scripts/check_docs_links.py` y `python3 scripts/check_docs_index.py` → OK; después `scripts/check.sh` completo en segundo plano → `all N steps passed`.
-- [ ] **Step 4:** Commit `docs: document the test tiers`.
+- [x] **Step 1:** Sección «Tests» de `CONTRIBUTING.md`, con una tabla de niveles: comando, alcance, duración típica (de la auditoría o medida) y requisitos. Niveles: edición (`cargo test -p <crate> --lib --profile fast --offline <filtro>`), integración por crate, gate completo (`scripts/check.sh`), Node, Python, replay de fuzz, GPU (token `adapter`, `REQUIRE_REAL_GPU`), ignorados por grupo (datos reales, bench, diagnóstico, #114), probes de navegador. Las variables de exclusión aparecen solo aquí; «Checks» y `AGENTS.md` enlazan a esta sección.
+- [x] **Step 2:** Los comandos repetidos del README del host enlazan a la sección nueva.
+- [x] **Step 3:** `python3 scripts/check_docs_links.py` y `python3 scripts/check_docs_index.py` → OK; después `scripts/check.sh` completo en segundo plano → `all N steps passed`.
+- [x] **Step 4:** Commit `docs: document the test tiers`.
 
 ## Criterios de parada
 

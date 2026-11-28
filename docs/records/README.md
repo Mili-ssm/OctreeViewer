@@ -173,6 +173,7 @@ Fuentes: [benchmarks/](benchmarks/) (medidas) y [archive/](archive/) (documentos
 
 | Documento | Contenido | Marca |
 | --- | --- | --- |
+| [Refactorización de tests](archive/refactor-de-tests.md) | Plan cerrado (28-11-2026) tras la [auditoría de tests](benchmarks/AUDITORIA_TESTS_28-11-2026.md): gate sin verdes falsos (datos reales, bindings, Belvedere, Autzen, GPU), replay del fuzz, contrato de stats compartido, tope del pool sin interruptor de test, reorganización de tests y niveles documentados en CONTRIBUTING «Tests». | histórico |
 | [Reorganización, bloque 2b](archive/reorganizacion-bloque-2b.md) | Plan cerrado (28-11-2026): `pipeline` del núcleo sin dependencia de `spatial`, `viewer_convert` sin shims, `lib_tests.rs` dividido por tema, un único doble de GPU (feature `test-support`), banco v6.2 retirado y la #122 rebasada encima. | histórico |
 | [Reorganización, bloque 2a](archive/reorganizacion-bloque-2a.md) | Plan cerrado (28-11-2026): `spool_frame` y el preflight LAS al núcleo de conversión ([ADR 0062](../adr/0062-el-preflight-las-vive-en-el-nucleo-de-conversion.md)), `viewer_core` sin `laz`, `spatial/` en carpeta, `bindings.rs` y tests de datos reales en `viewer_wasm`. | histórico |
 | [Reorganización por componentes, bloque 1](archive/reorganizacion-por-componentes.md) | Plan cerrado (28-11-2026): render en `cells/`, wasm en `lod_dataset/`, tests gigantes divididos, sondas en `web-host/probes/`, este índice y `scripts/check_layout.py`. | histórico |
