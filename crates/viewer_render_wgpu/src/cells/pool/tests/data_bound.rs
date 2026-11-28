@@ -826,3 +826,53 @@ fn a_node_entering_with_no_before_takes_its_prev_from_the_history() {
         Some(9)
     );
 }
+
+/// The fake pages span their node, so a view that sees the node meets them even when it does not
+/// see the node's min corner cell: the data bound is not the shallowest resident level there.
+#[test]
+fn spanning_fake_boxes_meet_a_view_that_sees_only_the_far_side_of_the_node() {
+    let first = 4_u8;
+    let mut found = 0;
+    // The fitted camera zoomed in and panned so that its frame crops the nodes at its edges.
+    let cropped = |zoom: f64, dx: f64, dy: f64| {
+        let mut orbit = camera("fit");
+        orbit.zoom(zoom);
+        orbit.pan(dx, dy, VIEWPORT);
+        orbit
+    };
+    let views = [
+        ("zoom 0.5", cropped(-0.5, 0.0, 0.0)),
+        ("zoom 0.7 pan", cropped(-0.7, 0.2, -0.1)),
+        ("zoom 0.8 pan", cropped(-0.8, -0.3, 0.2)),
+        ("zoom 0.9 pan", cropped(-0.9, 0.1, 0.3)),
+    ];
+    for (name, orbit) in views {
+        let zoom = view(&orbit);
+        let mut rig = Rig::new(octant_nodes(), 256, 64, 0);
+        rig.run(40, &ids(&CHILDREN), &orbit, BOUND_TARGET);
+        for id in CHILDREN.map(NodeId::new) {
+            let node = &rig.nodes[&id];
+            let level = rig.pool.level(rig.pool.key(id, first)).expect("resident");
+            // The corner cell alone, as the older fakes placed it.
+            let mut corner = level.pages.clone();
+            for page in &mut corner {
+                page.box_max = [0; 3];
+            }
+            let seen = |pages: &[crate::PageInfo]| {
+                crate::nearest_occupied_depth(&zoom, &grid(), ORIGIN, first, pages).is_some()
+            };
+            if seen(&corner) || !seen(&level.pages) {
+                continue;
+            }
+            found += 1;
+            let bound = rig.pool.data_bound(id).expect("a page in view");
+            assert!(
+                bound > first,
+                "{name}, node {id:?}: bound {bound} is the shallowest resident level {first}, \
+                 {:?}",
+                node.buildable
+            );
+        }
+    }
+    assert!(found > 0, "setup: no camera sees a node but not its corner");
+}

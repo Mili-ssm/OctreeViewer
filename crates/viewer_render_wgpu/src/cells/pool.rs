@@ -602,8 +602,8 @@ pub struct CellPool {
     /// Test-only: data bounds computed from a resident level's page boxes.
     #[cfg(test)]
     bound_evaluations: u32,
-    /// Test-only: the wish is not capped at the data bound. The fake levels of the older tests
-    /// keep their pages at the grid corner, which is no evidence about where the data is.
+    /// Test-only: the wish is not capped at the data bound. The fake levels span their whole node
+    /// (or sit at the grid corner), which is no evidence about where the data is.
     #[cfg(test)]
     uncapped_wish: bool,
     last_pose: Option<Pose>,

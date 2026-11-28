@@ -52,7 +52,8 @@ impl Rig {
             upload_budget_bytes: budget_pages * POOL_PAGE_BYTES,
             ..PoolConfig::default()
         });
-        // The fake pages sit at the grid corner: the tests that need the cap say so.
+        // The fake pages span their node, which says little about where the data is: the tests that
+        // need the cap say so.
         pool.uncapped_wish = true;
         Self {
             pool,

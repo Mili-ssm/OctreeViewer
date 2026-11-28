@@ -4,7 +4,7 @@
 use super::*;
 
 #[test]
-#[should_panic(expected = "holds another page")]
+#[should_panic(expected = "table entry names page")]
 fn fake_gpu_rejects_an_entry_that_points_at_another_page() {
     let key = LevelKey {
         session: 0,

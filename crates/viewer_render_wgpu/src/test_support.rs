@@ -90,21 +90,28 @@ pub const CHILDREN: [u64; 8] = [2, 3, 4, 5, 6, 7, 8, 9];
 
 /// A level of empty pages at the grid corner. See `fake_level_in`.
 pub fn fake_level(key: LevelKey, pages: usize) -> PackedLevel {
-    fake_pages(key, pages, [0; 3])
+    fake_pages(key, pages, [0; 3], [0; 3])
 }
 
-/// A level of empty pages whose one-cell boxes sit at the corner of `bounds`, the data of the
-/// node, so the data bound of the pool reads them as it reads real pages.
+/// A level of empty pages whose boxes span `bounds`, the node: the most permissive placement of
+/// data that is somewhere in the node, so a view that sees any part of the node meets the boxes
+/// and the data bound of the pool reads them as it reads real pages.
 pub fn fake_level_in(key: LevelKey, pages: usize, bounds: SpatialBounds) -> PackedLevel {
     let side = SIDE / 2.0_f64.powi(i32::from(key.depth));
-    let origin = std::array::from_fn(|axis| ((bounds.min()[axis] - ORIGIN[axis]) / side) as u64);
-    fake_pages(key, pages, origin)
+    let cell = |axis: usize, v: f64| ((v - ORIGIN[axis]) / side).round() as u64;
+    let origin = std::array::from_fn(|axis| cell(axis, bounds.min()[axis]));
+    let box_max = std::array::from_fn(|axis| {
+        (cell(axis, bounds.max()[axis]) - origin[axis]).saturating_sub(1) as u16
+    });
+    fake_pages(key, pages, origin, box_max)
 }
 
 /// Each page names itself (page index, depth, node) in `rel_origin`, which `PageInfo::entry`
 /// copies to words 8..11 of its entry, so the fake GPU can tell which page a table entry points
-/// at. No cap or cut reads `rel_origin`, unlike the box and the origin, which place the page.
-fn fake_pages(key: LevelKey, pages: usize, origin: [u64; 3]) -> PackedLevel {
+/// at. No cap or cut reads `rel_origin`, unlike the box and the origin, which place the page. The
+/// GPU does read `page.rel` in `cell_draws` (`cell_compute.wgsl`), which `FakeGpu` does not
+/// execute: the cells are empty, so nothing depends on it here.
+fn fake_pages(key: LevelKey, pages: usize, origin: [u64; 3], box_max: [u16; 3]) -> PackedLevel {
     PackedLevel {
         node: key.node,
         depth: key.depth,
@@ -116,7 +123,7 @@ fn fake_pages(key: LevelKey, pages: usize, origin: [u64; 3]) -> PackedLevel {
                 origin,
                 first_cell: 0,
                 cells: 0,
-                box_max: [0; 3],
+                box_max,
                 flags: 0,
                 rel_origin: [page as u32, u32::from(key.depth), key.node.get() as u32],
             })
@@ -395,7 +402,9 @@ impl CellTarget for FakeGpu {
             assert_eq!(
                 entry.0[8..11],
                 page.rel_origin,
-                "slot {slot} holds another page than its table entry (identity)"
+                "slot {slot} table entry names page {:?} but the slot holds page {:?}",
+                &entry.0[8..11],
+                page.rel_origin
             );
             assert_eq!(
                 entry.0[6..],
