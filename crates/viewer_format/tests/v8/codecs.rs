@@ -1,11 +1,9 @@
 //! `v8`: attribute payloads that take the Dictionary, `BytePlanes` and Constant codecs read back
 //! exactly, and the retired zstd codec bytes (5 and 6) are refused by the reader (ADR 0060).
 
-mod common;
-
 use std::io::Cursor;
 
-use common::{global_metadata, repair_index_and_footer};
+use crate::common::{global_metadata, repair_index_and_footer};
 use viewer_core::{
     AttributeColumn, AttributeDataType, AttributeDescriptor, AttributeValues, BlockId, ColorRgb,
 };

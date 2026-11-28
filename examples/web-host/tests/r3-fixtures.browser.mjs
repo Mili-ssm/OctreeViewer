@@ -1,5 +1,5 @@
 // Generate the three fixtures and the root-page anchor files:
-// R3_FIXTURE_DIR="$PWD/target/r3-fixtures" cargo test --offline -p viewer_format --test paged_v8 r3_small_fixtures_open_with_expected_relative_depths
+// R3_FIXTURE_DIR="$PWD/target/r3-fixtures" cargo test --offline -p viewer_format --test v8 paged::r3_small_fixtures_open_with_expected_relative_depths
 // cargo build --offline -p viewer_wasm --target wasm32-unknown-unknown
 // wasm-bindgen --target web --out-dir target/r3-fixtures/pkg target/wasm32-unknown-unknown/debug/viewer_wasm.wasm
 // Serve the repository root, then import this module in a browser and call probe().

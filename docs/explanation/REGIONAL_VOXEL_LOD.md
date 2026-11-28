@@ -267,7 +267,7 @@ se pausa hasta que otro objetivo ya residente cierre la transición o se reinici
 Additive conserva sus
 contribuciones anteriores; no interpreta un padre como reemplazo semántico de sus hijos.
 
-Las regresiones de `crates/viewer_core/tests/lod_transition.rs` cubren el cambio de región con
+Las regresiones de `crates/viewer_core/tests/lod/transition.rs` cubren el cambio de región con
 carga pendiente, la retirada del corte anterior al completar el objetivo y el rechazo de una
 inserción que excedería el presupuesto. Pasan las 13 pruebas de esa suite, las 14 pruebas
 `voxel_regions` y 34 pruebas WASM (una microprueba queda ignorada). Clippy pasa para los tres

@@ -47,6 +47,16 @@ ALLOWED_PATHS = [
      "common/v8_fixture.rs", "integration tests share fixtures (no tests/common/mod.rs)"),
     ("crates/viewer_format/tests/*.rs",
      "common/v8_tree.rs", "integration tests share fixtures (no tests/common/mod.rs)"),
+    ("crates/viewer_format/tests/v8/main.rs",
+     "../common/mod.rs", "the v8 binary shares the fixtures of the other integration tests"),
+    ("crates/viewer_format/tests/v8/main.rs",
+     "../common/v8_fixture.rs", "integration tests share fixtures (no tests/common/mod.rs)"),
+    ("crates/viewer_format/tests/v8/main.rs",
+     "../common/v8_tree.rs", "integration tests share fixtures (no tests/common/mod.rs)"),
+    ("crates/viewer_format/src/test_support.rs",
+     "../tests/common/mod.rs", "unit tests reuse the integration fixtures: one copy"),
+    ("crates/viewer_format/src/test_support.rs",
+     "../tests/common/v8_fixture.rs", "unit tests reuse the integration fixtures: one copy"),
 ]
 
 CELLS = "crates/viewer_render_wgpu/src/cells/"
