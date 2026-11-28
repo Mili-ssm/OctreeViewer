@@ -4,7 +4,7 @@ Estado: aprobado · 21-11-2026 · aprobado por el propietario; petición del pro
 debería poder ejecutar en paralelo», 21-11-2026), que deja sin efecto la condición del plan anterior «M4/M5 solo si M6
 supera 60 min»; pre-mortem hecho (enmiendas A1–A9 incorporadas)
 
-Avance (21-11-2026): tareas 0, 1 y 2 hechas en el CLI (resultados en sus casillas); siguiente: tarea 3.
+Avance (28-11-2026): tareas 0, 1 y 2 hechas en el CLI y tarea 3 hecha en el navegador (resultados en sus casillas); siguiente: tarea 4.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -114,9 +114,13 @@ y [0024](../adr/0024-hilos-wasm-opcionales-con-coop-coep.md).
 
 ### Task 3: Browser spools compressed
 
-- [ ] Llevar la compresión de spools de #108 al `HybridSpoolStore` del navegador (misma compresión que el nativo; se
+- [x] Llevar la compresión de spools de #108 al `HybridSpoolStore` del navegador (misma compresión que el nativo; se
   exige paridad de la salida, no de los spools). Medir el pico de RAM y de OPFS de Belvedere y Majadas con un worker.
   Va antes del pool porque reduce la memoria que cada worker necesita.
+  Hecho (28-11-2026): bytes idénticos; Belvedere sin volcado a OPFS y Majadas de 111 a 15,4 GB
+  ([T3](../records/benchmarks/CONVERSION_PARALELA_T3_28-11-2026.md)); el coste de tiempo en wasm (×1,36) venía de la
+  transposición a planos y baja a ×1,07 inferido ([T3c](../records/benchmarks/CONVERSION_PARALELA_T3C_28-11-2026.md));
+  la subida del RSS de Majadas sigue abierta.
 
 ### Task 4: Browser worker pool
 
