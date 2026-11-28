@@ -99,7 +99,8 @@ impl Rig {
                 continue;
             }
             let pages = self.pages(key);
-            self.pool.offer(key, fake_level(key, pages));
+            self.pool
+                .offer(key, fake_level_in(key, pages, self.nodes[&key.node].bounds));
         }
         let before = self.stepping_before();
         let nodes = &self.nodes;

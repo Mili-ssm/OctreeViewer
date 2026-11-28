@@ -16,7 +16,6 @@ fn put_pages_at(rig: &mut Rig, id: NodeId, at: [f64; 3]) {
         let mut packed = (**data).clone();
         for page in &mut packed.pages {
             page.origin = at.map(|v| (v / side) as u64);
-            page.box_max = [0; 3];
         }
         *data = Arc::new(packed);
     }

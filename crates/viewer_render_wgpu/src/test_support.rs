@@ -88,10 +88,23 @@ pub fn octant_nodes() -> HashMap<NodeId, PoolNode> {
 
 pub const CHILDREN: [u64; 8] = [2, 3, 4, 5, 6, 7, 8, 9];
 
-/// A level of empty pages at the grid corner. Each page names itself in `box_max` (page index,
-/// depth, node), which `PageInfo::entry` copies to words 6 and 7 of its entry, so the fake GPU can
-/// tell which page a table entry points at.
+/// A level of empty pages at the grid corner. See `fake_level_in`.
 pub fn fake_level(key: LevelKey, pages: usize) -> PackedLevel {
+    fake_pages(key, pages, [0; 3])
+}
+
+/// A level of empty pages whose one-cell boxes sit at the corner of `bounds`, the data of the
+/// node, so the data bound of the pool reads them as it reads real pages.
+pub fn fake_level_in(key: LevelKey, pages: usize, bounds: SpatialBounds) -> PackedLevel {
+    let side = SIDE / 2.0_f64.powi(i32::from(key.depth));
+    let origin = std::array::from_fn(|axis| ((bounds.min()[axis] - ORIGIN[axis]) / side) as u64);
+    fake_pages(key, pages, origin)
+}
+
+/// Each page names itself (page index, depth, node) in `rel_origin`, which `PageInfo::entry`
+/// copies to words 8..11 of its entry, so the fake GPU can tell which page a table entry points
+/// at. No cap or cut reads `rel_origin`, unlike the box and the origin, which place the page.
+fn fake_pages(key: LevelKey, pages: usize, origin: [u64; 3]) -> PackedLevel {
     PackedLevel {
         node: key.node,
         depth: key.depth,
@@ -100,12 +113,12 @@ pub fn fake_level(key: LevelKey, pages: usize) -> PackedLevel {
             .map(|page| PageInfo {
                 node: key.node,
                 depth: key.depth,
-                origin: [0; 3],
+                origin,
                 first_cell: 0,
                 cells: 0,
-                box_max: [page as u16, u16::from(key.depth), key.node.get() as u16],
+                box_max: [0; 3],
                 flags: 0,
-                rel_origin: [0; 3],
+                rel_origin: [page as u32, u32::from(key.depth), key.node.get() as u32],
             })
             .collect(),
     }
@@ -376,10 +389,17 @@ impl CellTarget for FakeGpu {
             let page = self.page_at.get(slot);
             assert!(page.is_some(), "slot {slot} is active but not uploaded");
             // The entry must describe the page that lives in its slot: words 6.. (box, flags,
-            // relative origin, depth) come from the page alone.
+            // relative origin, depth) come from the page alone, and the relative origin (words
+            // 8..11) is the identity `fake_pages` gives it.
+            let page = page.unwrap();
+            assert_eq!(
+                entry.0[8..11],
+                page.rel_origin,
+                "slot {slot} holds another page than its table entry (identity)"
+            );
             assert_eq!(
                 entry.0[6..],
-                page.unwrap().entry(frame, 0, 0).0[6..],
+                page.entry(frame, 0, 0).0[6..],
                 "slot {slot} holds another page than its table entry"
             );
             assert!(current.insert(*slot), "slot {slot} is active twice");
@@ -553,3 +573,7 @@ pub fn assert_no_holes(plan: &FramePlan, nodes: &HashMap<NodeId, PoolNode>) {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "test_support_tests.rs"]
+mod tests;
