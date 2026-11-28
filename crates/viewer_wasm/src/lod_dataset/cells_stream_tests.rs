@@ -5,9 +5,7 @@
 //! missing file into a printed `SKIP`.
 
 use super::cells::MAX_CELL_CUT_GAP;
-use super::cells_tests::{
-    SIDE, driver_for, node_block, octree_dataset, octree_nodes, render_data_dir,
-};
+use super::cells_tests::{SIDE, driver_for, node_block, octree_dataset, octree_nodes, real_path};
 use super::*;
 use crate::lod_driver::{CellStep, update_cells_staged};
 use std::fmt::Write as _;
@@ -1456,25 +1454,6 @@ struct Real {
     origin: [f64; 3],
     /// The unloaded anchors of the root page.
     anchor_ids: Vec<NodeId>,
-}
-
-fn real_path(name: &str) -> Option<std::path::PathBuf> {
-    let path = render_data_dir().join(name);
-    if path.exists() {
-        return Some(path);
-    }
-    // A missing dataset is a failure unless the owner opted out explicitly, so a worktree without
-    // `target/render-data` cannot pass without having run these tests.
-    assert!(
-        std::env::var("R3_SKIP_REAL_DATA").as_deref() == Ok("1"),
-        "real data {} is missing: set RENDER_DATA_DIR or R3_SKIP_REAL_DATA=1",
-        path.display()
-    );
-    println!(
-        "SKIP: {} is missing (real-data test not run, R3_SKIP_REAL_DATA=1)",
-        path.display()
-    );
-    None
 }
 
 mod bench;

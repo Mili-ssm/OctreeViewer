@@ -32,9 +32,11 @@ Un recurso ausente hace fallar, salvo una variable de exclusión explícita por 
 | --- | --- | --- |
 | `R3_SKIP_REAL_DATA=1` | Datos de render (`RENDER_DATA_DIR`, por defecto `target/render-data`) | Los tests de datos reales de `viewer_wasm` imprimen `SKIP` y pasan; sin la variable, un fichero ausente los hace fallar |
 | `CHECK_WASM_BINDINGS=0` | CLI `wasm-bindgen` | Omite `convert parity bindings` |
+| `CHECK_REAL_BLOCKS=0` | LAZ de Belvedere (`FORMAT_PARITY_REAL_INPUT`, por defecto `data/datasets/belv_2009_digital-aerial_pcd_copc.laz`) | Omite `format parity real blocks` |
+| `SKIP_AUTZEN_DATA=1` | Ficheros Autzen de `las-0.11.2` en el registro de cargo | Omite los casos Autzen de `laz_chunk_probe` y de `convert_parity/run.mjs`; el resumen muestra `skip autzen data` |
 | `FUZZ_CHECK=0` | Toolchain del fuzz | Omite `fuzz fmt` y `fuzz check` |
 
-`CHECK_ONLY=bindings scripts/check.sh` ejecuta solo la decisión de los bindings.
+`CHECK_ONLY=bindings` o `CHECK_ONLY=real-blocks` con `scripts/check.sh` ejecuta solo esa decisión; cualquier otro valor falla con `unknown CHECK_ONLY value`.
 
 No cubre: pruebas GPU ignoradas (requieren adaptador o Vulkan por software), probes de navegador
 (`*.browser.mjs`, requieren bindings recientes y orquestación) ni presentación visual. Para cambios en el host web, comprobar además con

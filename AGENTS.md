@@ -8,10 +8,13 @@ leyendo el código; las reglas completas viven en [CONTRIBUTING](CONTRIBUTING.md
 - `scripts/check.sh` es el único punto de entrada de checks (tests, clippy nativo y wasm32,
   paridad wasm32/nativo, docs, enlaces, índices). Usa `--offline`; tarda minutos: ejecútalo en
   segundo plano. Un recurso ausente hace fallar; solo una exclusión explícita lo omite, y el resumen la
-  muestra como `skip`: `FUZZ_CHECK=0` (toolchain del fuzz), `CHECK_WASM_BINDINGS=0` (CLI `wasm-bindgen`,
-  que ausente o de otra versión falla) y `R3_SKIP_REAL_DATA=1` (datos de render de `viewer_wasm`).
-  Desde un worktree sin `data/datasets/`, `FORMAT_PARITY_REAL_INPUT=<ruta del LAZ de Belvedere>` evita que
-  se omita en silencio la paridad de bloques reales.
+  muestra como `skip`: `CHECK_WASM_BINDINGS=0` (CLI `wasm-bindgen`, que ausente o de otra versión falla),
+  `R3_SKIP_REAL_DATA=1` (datos de render de `viewer_wasm`), `CHECK_REAL_BLOCKS=0` (paridad de bloques
+  reales de Belvedere) y `SKIP_AUTZEN_DATA=1` (ficheros Autzen del registro de cargo); `FUZZ_CHECK=0`
+  omite el fuzz (toolchain extra). Detalle en [CONTRIBUTING](CONTRIBUTING.md#checks).
+  Desde un worktree sin `data/datasets/` ni `target/render-data`, apuntar
+  `FORMAT_PARITY_REAL_INPUT=<ruta del LAZ de Belvedere>` y `RENDER_DATA_DIR=<checkout principal>/target/render-data`
+  (`FORMAT_PARITY_REAL_INPUT` solo cambia la ruta; si falta, falla).
 - **Sin CI**: los checks se ejecutan solo en local; no añadir workflows de GitHub Actions (decisión del
   propietario, 15-11-2026: proyecto personal, sin gastar minutos).
 - No cubre GPU, probes de navegador ni presentación visual: un cambio en `examples/web-host/`
