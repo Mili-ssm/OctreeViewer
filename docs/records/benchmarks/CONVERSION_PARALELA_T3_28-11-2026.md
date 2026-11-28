@@ -11,13 +11,14 @@
   `20d08de0…`; Majadas `d2d95238…` y `285d7575…`.
 - **(b) La memoria y OPFS bajan mucho.** En Belvedere el volcado a zonas pasa de 14,6 GB a 0 y el pico de RSS de 4,32 a
   2,92 GB. En Majadas el volcado baja de 111,1 GB (T0) a 15,4 GB (−86 %) y el pico de páginas de zona en uso, de
-  129.662 a 23.261: el riesgo de cuota OPFS de T0 se reduce unas 5,6 veces.
+  129.662 a 23.261 (unas 5,6 veces menos páginas de zona en uso; la cuota OPFS de un navegador no se ha medido).
 - **(c) El tiempo sube mucho: Belvedere ×1,36 (mediana emparejada; rango ×1,32–×1,41, 4 pares).** Casi todo está en la
   jerarquía (54,2 → 98,7 s, +44 s de +53 s); la partición sube 5,3 s y la escritura 4,6 s. En Majadas, 1280,9 s frente
   a 809,7 s de T0 (×1,58; otra revisión y otra sesión), con la jerarquía en 776,7 s frente a 381,5 s.
 - **(d) El pico de RSS de Majadas sube:** 5,27 GB frente a 4,66 GB de T0, aunque la RAM de spools tope sigue en 2,15 GB.
   No se ha atribuido.
-- En el nativo, la misma compresión costó un +24 % de tiempo total (#108). La causa de la diferencia en wasm (codificar,
+- En el nativo, la misma compresión costó +24 %, +20 % y +7 % de tiempo total según el dataset (#108,
+  [registro](TEMPORALES_CLI_FASE_B_20-11-2026.md)). La causa de la diferencia en wasm (codificar,
   transponer planos o decodificar) no se ha medido: es una inferencia que hay que perfilar.
 
 ## Método

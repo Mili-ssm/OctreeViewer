@@ -8,17 +8,20 @@ antes del pool de workers. Datos en bruto en
 **Conclusión:**
 
 - **(a) Causa: la transposición a planos de bytes, no LZ4.** El perfil de CPU de Node (`--cpu-prof`) sobre B atribuye
-  31,1 s a `decode_frame` y 30,5 s a `encode_frame` (15 % cada uno), casi todo en el bucle byte a byte de `transpose`,
-  con comprobación de límites y acceso a saltos; la compresión LZ4 suma 11,5 s. Tras el arreglo, `transpose` baja a
-  13,5 s y lo que queda de `decode_frame` (8,7 s) es la descompresión LZ4, así que las decodificaciones repetidas del
-  mismo frame no pesan.
+  31,1 s de tiempo propio a `decode_frame` y 30,5 s a `encode_frame` (15 % cada uno); la compresión LZ4 aparece aparte
+  con 11,5 s. En B, `transpose` está integrada en esas dos funciones y el perfil no la separa: que casi todo sea el
+  bucle byte a byte (con comprobación de límites y acceso a saltos) se infiere de los perfiles posteriores, donde
+  `transpose` sí aparece (23,2 s en la variante intermedia y 13,5 s con el arreglo) y `decode_frame` baja a 8,7 s. Que
+  esos 8,7 s sean la descompresión LZ4, y que las decodificaciones repetidas del mismo frame no pesen, es también una
+  inferencia.
 - **(b) Arreglo (`c05adde`):** `transpose` por bloques de 64 registros con `chunks_exact`, sin comprobación de límites
   por byte. Mismo formato de frame y mismos bytes de salida (10 de 10 conversiones con la SHA del CLI).
 - **(c) Efecto: E/B = 0,786 (mediana de 5 pares; rango 0,755–1,083).** Encadenado con B/A = 1,358 de T3, el coste que
-  queda frente a los spools sin comprimir es de ×1,07 (inferido, no medido en un mismo par). El único par en un equipo
-  tranquilo da 204,7 → 165,0 s (jerarquía 98,9 → 68,4 s), ×1,11 frente a la mediana de A de T3 (149,2 s).
-- **(d) Sin efecto:** bloques de 256 registros (167,4 s frente a 166,9 s) y `simd128` en wasm (171,7 s); no se
-  conservan.
+  queda frente a los spools sin comprimir sería ×1,07 (inferido, no medido en un mismo par). Medido directamente contra
+  la mediana de A de T3 (149,2 s, otra sesión con el equipo tranquilo), la mediana de E (183,7 s, equipo cargado) da
+  ×1,23, y el único par limpio (204,7 → 165,0 s; jerarquía 98,9 → 68,4 s), ×1,11.
+- **(d) Sin mejora visible, una ejecución cada una y sin repetir:** bloques de 256 registros (167,4 s, carga 1,92,
+  frente a 166,9 s de E con carga 0,98) y `simd128` en wasm (171,7 s); no se conservan.
 - **(e) Sin explicar:** la subida del pico de RSS de Majadas (5,27 GB frente a 4,66 GB de T0). En Belvedere el RSS no
   cambia con el arreglo (2,92 GB). Las candidatas (búferes `payload` y `frame` por lector abierto) no se han medido.
 
@@ -48,7 +51,7 @@ Ejecuciones sueltas durante la búsqueda (sin par): iterador por planos 191,2 s;
 
 ## Límites
 
-- El objetivo propuesto (≤ ×1,10 frente a A) queda en el límite: ×1,07 inferido y ×1,11 en el único par limpio. Para
-  afirmarlo hace falta una tanda A/E en un equipo tranquilo.
+- El objetivo propuesto (≤ ×1,10 frente a A) no queda demostrado: ×1,07 inferido, ×1,11 en el único par limpio y
+  ×1,23 con las medianas de sesiones distintas. Para afirmarlo hace falta una tanda A/E en un equipo tranquilo.
 - No se midió Majadas con el arreglo ni el tiempo del CLI nativo, que usa la misma función. Que el nativo no empeore es
   una inferencia: el cambio solo quita trabajo del bucle.

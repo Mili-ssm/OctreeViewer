@@ -119,7 +119,7 @@ y [0024](../adr/0024-hilos-wasm-opcionales-con-coop-coep.md).
   Va antes del pool porque reduce la memoria que cada worker necesita.
   Hecho (28-11-2026): bytes idénticos; Belvedere sin volcado a OPFS y Majadas de 111 a 15,4 GB
   ([T3](../records/benchmarks/CONVERSION_PARALELA_T3_28-11-2026.md)); el coste de tiempo en wasm (×1,36) venía de la
-  transposición a planos y baja a ×1,07 inferido ([T3c](../records/benchmarks/CONVERSION_PARALELA_T3C_28-11-2026.md));
+  transposición a planos y baja a ×1,07–×1,23 según cómo se compare ([T3c](../records/benchmarks/CONVERSION_PARALELA_T3C_28-11-2026.md));
   la subida del RSS de Majadas sigue abierta.
 
 ### Task 4: Browser worker pool
