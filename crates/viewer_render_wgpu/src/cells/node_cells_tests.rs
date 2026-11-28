@@ -537,7 +537,15 @@ fn absolute_depth_above_24_and_subregions() {
         true,
         &[block],
     );
-    assert!(result.is_ok());
+    let built = result.unwrap();
+    assert_eq!(built.buildable, (3, 63));
+    let levels: Vec<_> = built
+        .levels
+        .iter()
+        .map(|level| (level.depth, level.cells.len()))
+        .collect();
+    assert_eq!(levels, [(3, 1)]);
+    assert_eq!(built.levels[0].cells[0].count, 1);
 }
 
 #[test]

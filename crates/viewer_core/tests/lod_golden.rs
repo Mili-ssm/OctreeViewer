@@ -17,6 +17,11 @@ use viewer_core::{
 };
 
 /// Captured from the code before the frontier refactor (6d67a1d).
+///
+/// Every `waiting` and `waiting-commit` pair hashes the same by design: `update` is `prepare`
+/// plus `commit` and returns the plan `prepare` produced, so the commit is visible only in the
+/// planner state that the following `done` / `tight` steps hash, not in the plan returned by
+/// `update` itself.
 const EXPECTED: &[(&str, u64)] = &[
     ("select/2k/Replacement/overview", 0x7c05_ec4a_61ea_8f52),
     ("select/2k/Replacement/closeup", 0xb623_6e16_a797_a0af),
