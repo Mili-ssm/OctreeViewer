@@ -1,5 +1,7 @@
 //! A planned block and how it is read back from its spool.
 
+use std::io::Read;
+
 use viewer_core::las::LasExtraByte;
 use viewer_core::{AttributeColumn, AttributeValues, BlockId};
 use viewer_format::SourcePointBlock;
@@ -58,7 +60,15 @@ impl PlannedBlock {
                 .checked_mul(record_bytes_wide)
                 .ok_or(ConvertError::SizeOverflow)?,
         };
-        let mut reader = store.reader(self.spool, extent)?;
+        self.rows_from(store.reader(self.spool, extent)?, frame)
+    }
+
+    /// Decodes the rows of this block from `reader`, which yields exactly its logical bytes.
+    pub fn rows_from<R: Read>(
+        &self,
+        mut reader: R,
+        frame: viewer_core::CoordinateFrame,
+    ) -> Result<SourcePointBlock, ConvertError> {
         let record_bytes = self.layout.record_bytes();
         let batch_capacity = (SPOOL_IO_BUFFER_BYTES / record_bytes).max(1);
         let mut record_buffer = vec![0; batch_capacity * record_bytes];
@@ -227,3 +237,7 @@ impl PlannedBlock {
         ))
     }
 }
+
+#[cfg(test)]
+#[path = "block_tests.rs"]
+mod tests;

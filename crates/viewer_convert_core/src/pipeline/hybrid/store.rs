@@ -30,10 +30,10 @@ use super::{
 use crate::{
     error::ConvertError,
     pipeline::{
-        spool_frame::{FrameEncoder, FrameReader, ReadAt, index_start},
+        spool_frame::{FrameEncoder, FrameReader, ReadAt, index_start, stored_span},
         spool_store::{
             LedgerTotals, Phase, SPOOL_IO_BUFFER_BYTES, SpoolAccounting, SpoolExtent, SpoolId,
-            SpoolStore, entry_in, lifecycle_error, lock,
+            SpoolStore, StoredExtent, StoredRead, entry_in, lifecycle_error, lock,
         },
     },
 };
@@ -826,6 +826,74 @@ impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> SpoolStore for HybridS
         if let Some(spool) = lock(&self.inner.state).spools.get_mut(&id) {
             spool.rank_hint = Some(rank);
         }
+    }
+}
+
+impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> StoredRead for HybridSpoolStore<R, P> {
+    /// The state lock is held for the whole copy, so the spool cannot be spilled or deleted
+    /// meanwhile (what a pin guarantees a `HybridReader` between its reads); no pin outlives it.
+    fn read_stored(
+        &self,
+        id: SpoolId,
+        extent: SpoolExtent,
+        out: &mut Vec<u8>,
+    ) -> Result<StoredExtent, ConvertError> {
+        let mut guard = lock(&self.inner.state);
+        let state = &mut *guard;
+        ensure_sound(&state.spools, id, "read")?;
+        let spool = entry_in(&mut state.spools, id, "read", Phase::Closed, |s| s.phase)?;
+        extent
+            .offset
+            .checked_add(extent.len)
+            .filter(|end| *end <= spool.logical_len)
+            .ok_or_else(|| lifecycle_error(id, "read", "extent is out of range"))?;
+        let spool = &*spool;
+        let mut stream = StoredStream {
+            inner: &self.inner,
+            spool,
+            pages: &state.pages,
+            page_bytes: u64::from(state.page_bytes),
+            page_read_bytes: &mut state.page_read_bytes,
+        };
+        let before = out.len();
+        let copy = |stream: &mut StoredStream<'_, R, P>, at: u64, len: u64, out: &mut Vec<u8>| {
+            let len = usize::try_from(len).map_err(|_| ConvertError::SizeOverflow)?;
+            out.resize(before + len, 0);
+            stream.read_at(at, &mut out[before..])?;
+            Ok::<(), ConvertError>(())
+        };
+        let result = if spool.framed {
+            stored_span(
+                spool.record_bytes,
+                index_start(&spool.sparse_index, extent.offset),
+                extent,
+                &mut stream,
+            )
+            .map_err(ConvertError::from)
+            .and_then(|span| {
+                copy(
+                    &mut stream,
+                    span.physical.0,
+                    span.physical.1 - span.physical.0,
+                    out,
+                )?;
+                Ok(StoredExtent {
+                    framed: true,
+                    skip: span.skip,
+                    len: extent.len,
+                })
+            })
+        } else {
+            copy(&mut stream, extent.offset, extent.len, out).map(|()| StoredExtent {
+                framed: false,
+                skip: 0,
+                len: extent.len,
+            })
+        };
+        if result.is_err() {
+            out.truncate(before);
+        }
+        result
     }
 }
 

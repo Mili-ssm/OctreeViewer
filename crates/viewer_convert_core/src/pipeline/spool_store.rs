@@ -14,6 +14,7 @@ use std::{
     },
 };
 
+use super::spool_frame::FrameReader;
 use crate::error::ConvertError;
 
 /// Read buffer of spool scans and block reads.
@@ -54,6 +55,73 @@ pub trait SpoolStore {
     /// Consumption order among the queued spools: the larger rank is consumed later. Advisory
     /// like `hint_retained`.
     fn hint_consume_rank(&self, _id: SpoolId, _rank: u32) {}
+}
+
+/// What `StoredRead::read_stored` appended to `out`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoredExtent {
+    /// The bytes are frames (headers and payloads, still compressed); otherwise they are the
+    /// logical bytes themselves and `skip` is 0.
+    pub framed: bool,
+    /// Logical bytes between the start of the first frame and the start of the extent.
+    pub skip: u64,
+    /// Logical bytes of the extent.
+    pub len: u64,
+}
+
+/// A store that can hand out the stored form of an extent, so that decoding can happen where
+/// the bytes are copied to (a pool worker) rather than under the store. Not implemented by
+/// stores whose `reader` already decodes one frame at a time without holding a lock.
+pub trait StoredRead: SpoolStore {
+    /// Appends to `out` the stored frames that cover `extent`, located like `FrameReader::open`
+    /// does. Errors like `reader` for an unknown, unclosed or too short spool; on error `out`
+    /// is left as it was. Nothing stays pinned after it returns.
+    fn read_stored(
+        &self,
+        id: SpoolId,
+        extent: SpoolExtent,
+        out: &mut Vec<u8>,
+    ) -> Result<StoredExtent, ConvertError>;
+}
+
+/// The logical bytes of a `StoredExtent` read back from the bytes `read_stored` appended.
+pub enum StoredReader<'a> {
+    Raw(&'a [u8]),
+    Framed {
+        frames: FrameReader,
+        bytes: &'a [u8],
+    },
+}
+
+impl Read for StoredReader<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Raw(bytes) => bytes.read(buf),
+            Self::Framed { frames, bytes } => frames.read(buf, bytes),
+        }
+    }
+}
+
+/// `bytes` is exactly what `read_stored` appended and `stored` what it returned.
+pub fn stored_reader(
+    bytes: &[u8],
+    stored: StoredExtent,
+    record_bytes: usize,
+) -> Result<StoredReader<'_>, ConvertError> {
+    if !stored.framed {
+        let len = usize::try_from(stored.len).map_err(|_| ConvertError::SizeOverflow)?;
+        let bytes = bytes
+            .get(..len)
+            .ok_or_else(|| ConvertError::Io(io::Error::from(io::ErrorKind::UnexpectedEof)))?;
+        return Ok(StoredReader::Raw(bytes));
+    }
+    let mut source = bytes;
+    let extent = SpoolExtent {
+        offset: stored.skip,
+        len: stored.len,
+    };
+    let frames = FrameReader::open(record_bytes, (0, 0), extent, &mut source)?;
+    Ok(StoredReader::Framed { frames, bytes })
 }
 
 /// Totals the planner reports as diagnostics; `None` when the store does not account.
@@ -328,6 +396,22 @@ impl SpoolStore for MemSpoolStore {
     }
 }
 
+impl StoredRead for MemSpoolStore {
+    fn read_stored(
+        &self,
+        id: SpoolId,
+        extent: SpoolExtent,
+        out: &mut Vec<u8>,
+    ) -> Result<StoredExtent, ConvertError> {
+        self.reader(id, extent)?.read_to_end(out)?;
+        Ok(StoredExtent {
+            framed: false,
+            skip: 0,
+            len: extent.len,
+        })
+    }
+}
+
 impl SpoolAccounting for MemSpoolStore {
     fn next_event_seq(&self) -> Option<u64> {
         let mut state = lock(&self.state);
@@ -347,6 +431,10 @@ impl SpoolAccounting for MemSpoolStore {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "stored_read_tests.rs"]
+mod stored_read_tests;
 
 #[cfg(test)]
 mod tests {

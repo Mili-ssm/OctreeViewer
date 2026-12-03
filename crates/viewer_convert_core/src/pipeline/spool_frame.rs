@@ -286,10 +286,72 @@ pub trait ReadAt {
     fn read_at(&mut self, offset: u64, out: &mut [u8]) -> io::Result<()>;
 }
 
+/// Reads from bytes held in memory; a read past the end is `UnexpectedEof`.
+impl ReadAt for &[u8] {
+    fn read_at(&mut self, offset: u64, out: &mut [u8]) -> io::Result<()> {
+        let range = usize::try_from(offset)
+            .ok()
+            .and_then(|start| Some(start..start.checked_add(out.len())?))
+            .and_then(|range| self.get(range))
+            .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
+        out.copy_from_slice(range);
+        Ok(())
+    }
+}
+
 fn read_header(source: &mut impl ReadAt, at: u64) -> io::Result<FrameHeader> {
     let mut bytes = [0; FRAME_HEADER_BYTES];
     source.read_at(at, &mut bytes).map_err(truncated)?;
     Ok(FrameHeader::parse(bytes))
+}
+
+/// The stored bytes of the frames that overlap an extent: `physical` is their range in the
+/// stored stream and `skip` the logical bytes between the start of the first and the extent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoredSpan {
+    pub physical: (u64, u64),
+    pub skip: u64,
+}
+
+/// Walks frame headers like `FrameReader::open`, from the `index_start` entry `start`, up to the
+/// frame holding the end of `extent`. An empty extent spans no frame.
+pub fn stored_span(
+    record_bytes: usize,
+    start: (u64, u64),
+    extent: SpoolExtent,
+    source: &mut impl ReadAt,
+) -> io::Result<StoredSpan> {
+    let (mut logical, mut next) = start;
+    if extent.len == 0 {
+        return Ok(StoredSpan {
+            physical: (0, 0),
+            skip: 0,
+        });
+    }
+    let wanted_end = extent
+        .offset
+        .checked_add(extent.len)
+        .ok_or_else(|| invalid("spool extent overflows"))?;
+    let mut first = None;
+    loop {
+        let header = read_header(source, next)?;
+        validate_header(header, record_bytes)?;
+        let end = logical + u64::from(header.logical_len);
+        let after = next + FRAME_HEADER_BYTES as u64 + u64::from(header.stored_len);
+        if end > extent.offset && first.is_none() {
+            first = Some((next, extent.offset - logical));
+        }
+        next = after;
+        logical = end;
+        if let Some((begin, skip)) = first
+            && logical >= wanted_end
+        {
+            return Ok(StoredSpan {
+                physical: (begin, next),
+                skip,
+            });
+        }
+    }
 }
 
 /// Delivers exactly the requested logical bytes of a framed spool, decoding one frame at a time.
