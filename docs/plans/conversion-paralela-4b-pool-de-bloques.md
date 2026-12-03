@@ -122,12 +122,12 @@ Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución comp
   - `pub struct BlockWorker`; `BlockWorker::context_bytes(plan: &ConversionPlan, options: ConvertOptions, out: &mut Vec<u8>) -> Result<(), ConvertError>`; `BlockWorker::from_context(bytes: &[u8]) -> Result<Self, ConvertError>`; `pub fn prepare(&self, job: &[u8], out: &mut Vec<u8>) -> Result<(), ConvertError>`. El contexto añade al del codificador el marco de coordenadas y los descriptores de bytes extra.
   - `prepare` comprueba, antes de reservar: que número de puntos × bytes por registro es igual a `len`; que `skip` cabe en la primera trama; que los bytes extra de la disposición no superan el máximo por punto y suman lo que dicen los descriptores.
 
-- [ ] **Step 1:** test `a_worker_prepares_every_block_like_the_direct_path`: planificar una nube sintética con varias divisiones; para cada bloque, `BlockWorker::prepare(job)` da los mismos bytes que `to_bytes` de `prepare_planned_block`. Con `MemSpoolStore`, y con `HybridSpoolStore` y un presupuesto que deje `stats().spilled_spools > 0` con al menos un spool todavía en RAM (afirmar ambas cosas).
-- [ ] **Step 2:** test `blocks_sharing_a_frame_each_carry_it`: dos bloques vecinos de un mismo spool cuyo límite cae dentro de una trama; afirmar `skip > 0` en uno de los trabajos y que ambos se preparan bien en cualquier orden.
-- [ ] **Step 3:** test `malformed_job_bytes_are_an_error`: los casos de la tarea 2 más los tres de coherencia de arriba.
-- [ ] **Step 4:** `cargo test -p viewer_convert_core --profile fast --offline block_worker` → falla.
-- [ ] **Step 5:** implementar.
-- [ ] **Step 6:** repetir → pasa; `cargo test -p viewer_convert --profile fast --offline` sigue en verde (el CLI no cambia); `cargo clippy -p viewer_convert_core --target wasm32-unknown-unknown --offline` limpio. Commit `feat(convert): block jobs as bytes and a worker-side prepare`.
+- [x] **Step 1:** test `a_worker_prepares_every_block_like_the_direct_path`: planificar una nube sintética con varias divisiones; para cada bloque, `BlockWorker::prepare(job)` da los mismos bytes que `to_bytes` de `prepare_planned_block`. Con `MemSpoolStore`, y con `HybridSpoolStore` y un presupuesto que deje `stats().spilled_spools > 0` con al menos un spool todavía en RAM (afirmar ambas cosas).
+- [x] **Step 2:** test `blocks_sharing_a_frame_each_carry_it`: dos bloques vecinos de un mismo spool cuyo límite cae dentro de una trama; afirmar `skip > 0` en uno de los trabajos y que ambos se preparan bien en cualquier orden.
+- [x] **Step 3:** test `malformed_job_bytes_are_an_error`: los casos de la tarea 2 más los tres de coherencia de arriba.
+- [x] **Step 4:** `cargo test -p viewer_convert_core --profile fast --offline block_worker` → falla.
+- [x] **Step 5:** implementar.
+- [x] **Step 6:** repetir → pasa; `cargo test -p viewer_convert --profile fast --offline` sigue en verde (el CLI no cambia); `cargo clippy -p viewer_convert_core --target wasm32-unknown-unknown --offline` limpio. Commit `feat(convert): block jobs as bytes and a worker-side prepare`.
 
 ### Task 6: Stepped conversion, inline, under convert_serial
 
