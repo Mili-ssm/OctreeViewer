@@ -56,7 +56,7 @@ pub use serial::{
     PlanSummary, SerialOutput, convert_serial, validate_output_serial, written_block_ids,
 };
 pub use spatial::estimate::{SpoolEstimate, estimate_spools, inspect_source};
-pub use stepped::{JobId, Step, SteppedConversion};
+pub use stepped::{JobId, Step, StepWindow, SteppedConversion};
 
 #[cfg(test)]
 mod range_tests;

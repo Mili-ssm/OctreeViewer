@@ -3,16 +3,19 @@
 //! [`crate::serial::convert_serial`] drives it with [`SteppedConversion::step_inline`]; the value
 //! owns everything it needs between calls, so a host can keep it alive across calls.
 
+use std::collections::VecDeque;
 use std::io::{Seek, Write};
 
-use viewer_format::{FormatWriter, OctreeWriter, OwnedBlockEncoder};
+use viewer_format::{FormatWriter, OctreeWriter, OwnedBlockEncoder, PreparedPointBlock};
 
+use crate::block_worker::BlockWorker;
 use crate::blocks::{ConversionPlan, prepare_planned_block, split_writer, write_prepared};
 use crate::error::ConvertError;
 use crate::options::ConvertOptions;
 use crate::pipeline::clock::Clock;
 use crate::pipeline::point_source::{ByteSource, LasFactory, SourceFactory};
-use crate::pipeline::spool_store::PlanStore;
+use crate::pipeline::spool_store::{PlanStore, StoredRead};
+use crate::pool_wire::protocol;
 use crate::report::{ConversionProgress, ConversionStage, emit_progress};
 use crate::serial::{PlanSummary, SerialOutput, progress};
 use crate::spatial::build_spatial_plan_from_source;
@@ -36,18 +39,33 @@ pub enum Step {
     Done,
 }
 
+/// What the pool may have in flight: jobs emitted by `next_job` and not yet applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepWindow {
+    pub max_in_flight: u32,
+    /// Bound on the input bytes of the jobs in flight plus their logical bytes, which bound the
+    /// bytes of their results. One job is always admitted when none is in flight.
+    pub max_bytes: u64,
+}
+
 pub struct SteppedConversion<S, W: Write + Seek> {
     store: S,
     plan: ConversionPlan,
     writer: FormatWriter<W>,
     encoder: OwnedBlockEncoder,
+    options: ConvertOptions,
     epoch: u32,
     /// Next block of the plan to write.
     cursor: usize,
+    /// Next block of the plan to hand out as a job; `cursor..emitted` are in flight.
+    emitted: usize,
+    /// Window cost of each job in flight, oldest first, and their sum.
+    in_flight: VecDeque<u64>,
+    in_flight_bytes: u64,
     /// Source points of the blocks written so far.
     processed: u64,
-    /// Set when `step_inline` failed: the cursor may not have advanced, so going on could write
-    /// a block twice.
+    /// Set when a step, a pool call or `fail` went wrong: the cursor may not have advanced, so
+    /// going on could write a block twice, and a pool does not retry (ADR 0063).
     failed: bool,
 }
 
@@ -118,8 +136,12 @@ impl<S: PlanStore, W: Write + Seek> SteppedConversion<S, W> {
             plan,
             writer,
             encoder,
+            options,
             epoch,
             cursor: 0,
+            emitted: 0,
+            in_flight: VecDeque::new(),
+            in_flight_bytes: 0,
             processed: 0,
             failed: false,
         })
@@ -141,22 +163,45 @@ impl<S: PlanStore, W: Write + Seek> SteppedConversion<S, W> {
         result
     }
 
+    /// Runs `call` unless the conversion is dead; an error kills it.
+    fn guarded<T>(
+        &mut self,
+        call: impl FnOnce(&mut Self) -> Result<T, ConvertError>,
+    ) -> Result<T, ConvertError> {
+        if self.failed {
+            return Err(protocol("pool call after an error"));
+        }
+        let result = call(self);
+        self.failed = result.is_err();
+        result
+    }
+
     fn step_inline_once(
         &mut self,
         on_progress: &mut dyn FnMut(ConversionProgress) -> bool,
     ) -> Result<Step, ConvertError> {
+        if self.emitted != self.cursor {
+            return Err(protocol("step_inline called with jobs in flight"));
+        }
         let Some(block) = self.plan.blocks.get(self.cursor) else {
             return Ok(Step::Done);
         };
         let prepared = prepare_planned_block(&self.encoder, block, &self.store, self.plan.frame)?;
         write_prepared(&mut self.writer, block, prepared, &self.store)?;
+        self.emitted += 1;
+        self.advance(on_progress).map(Step::Job)
+    }
+
+    /// Counts the block at the cursor as written, moves on and reports progress.
+    fn advance(
+        &mut self,
+        on_progress: &mut dyn FnMut(ConversionProgress) -> bool,
+    ) -> Result<JobId, ConvertError> {
+        let block = &self.plan.blocks[self.cursor];
         if block.is_source_points {
             self.processed += block.point_count() as u64;
         }
-        let id = JobId {
-            epoch: self.epoch,
-            index: u32::try_from(self.cursor).map_err(|_| ConvertError::SizeOverflow)?,
-        };
+        let id = self.job_id(self.cursor)?;
         self.cursor += 1;
         emit_progress(
             on_progress,
@@ -167,7 +212,14 @@ impl<S: PlanStore, W: Write + Seek> SteppedConversion<S, W> {
             ),
             self.processed,
         )?;
-        Ok(Step::Job(id))
+        Ok(id)
+    }
+
+    fn job_id(&self, index: usize) -> Result<JobId, ConvertError> {
+        Ok(JobId {
+            epoch: self.epoch,
+            index: u32::try_from(index).map_err(|_| ConvertError::SizeOverflow)?,
+        })
     }
 
     pub fn store(&self) -> &S {
@@ -215,3 +267,109 @@ impl<S: PlanStore, W: Write + Seek> SteppedConversion<S, W> {
         })
     }
 }
+
+/// The pool protocol: the coordinator hands blocks out as jobs, workers prepare them (see
+/// [`BlockWorker`]) and the results are applied strictly in plan order. Any error, a rejected call
+/// included, kills the conversion; the coordinator then tears the pool down.
+impl<S: PlanStore + StoredRead, W: Write + Seek> SteppedConversion<S, W> {
+    /// Appends the bytes a [`BlockWorker`] is built from.
+    pub fn worker_context(&self, out: &mut Vec<u8>) -> Result<(), ConvertError> {
+        BlockWorker::context_bytes(&self.plan, self.options, out)
+    }
+
+    /// Writes the next job of the plan into `out`, or says to `Wait` for results to free the
+    /// window, or `Done` once every block is applied. On anything but `Job`, `out` is as it was.
+    pub fn next_job(
+        &mut self,
+        window: StepWindow,
+        out: &mut Vec<u8>,
+    ) -> Result<Step, ConvertError> {
+        self.guarded(|this| this.next_job_once(window, out))
+    }
+
+    fn next_job_once(
+        &mut self,
+        window: StepWindow,
+        out: &mut Vec<u8>,
+    ) -> Result<Step, ConvertError> {
+        let Some(block) = self.plan.blocks.get(self.emitted) else {
+            return Ok(if self.cursor == self.plan.blocks.len() {
+                Step::Done
+            } else {
+                Step::Wait
+            });
+        };
+        let logical = block.payload_bytes()?;
+        let busy = !self.in_flight.is_empty();
+        let over = |bytes: u64| self.in_flight_bytes.saturating_add(bytes) > window.max_bytes;
+        if busy && (self.in_flight.len() >= window.max_in_flight as usize || over(logical)) {
+            return Ok(Step::Wait);
+        }
+        let start = out.len();
+        block.write_job(&self.store, out)?;
+        let cost = ((out.len() - start) as u64).saturating_add(logical);
+        if busy && over(cost) {
+            out.truncate(start);
+            return Ok(Step::Wait);
+        }
+        let id = self.job_id(self.emitted)?;
+        self.emitted += 1;
+        self.in_flight.push_back(cost);
+        self.in_flight_bytes += cost;
+        Ok(Step::Job(id))
+    }
+
+    /// The only job whose result is accepted now, or `None` when nothing is in flight.
+    pub fn cursor(&self) -> Option<JobId> {
+        if self.failed || self.cursor == self.emitted {
+            return None;
+        }
+        self.job_id(self.cursor).ok()
+    }
+
+    /// Writes the block of `id` from the bytes of its prepared block. `id` must be `cursor()`.
+    /// Progress is reported as `step_inline` does.
+    pub fn apply_result(
+        &mut self,
+        id: JobId,
+        prepared: &[u8],
+        on_progress: &mut dyn FnMut(ConversionProgress) -> bool,
+    ) -> Result<(), ConvertError> {
+        self.guarded(|this| this.apply_result_once(id, prepared, on_progress))
+    }
+
+    fn apply_result_once(
+        &mut self,
+        id: JobId,
+        prepared: &[u8],
+        on_progress: &mut dyn FnMut(ConversionProgress) -> bool,
+    ) -> Result<(), ConvertError> {
+        if id.epoch != self.epoch {
+            return Err(protocol("result of another conversion"));
+        }
+        if self.cursor == self.emitted {
+            return Err(protocol("result with no job in flight"));
+        }
+        if self.job_id(self.cursor)? != id {
+            return Err(protocol("result out of plan order"));
+        }
+        let prepared = PreparedPointBlock::from_bytes(prepared)?;
+        let block = &self.plan.blocks[self.cursor];
+        // Releases the spool with the block that reads it last, which is the last one applied.
+        write_prepared(&mut self.writer, block, prepared, &self.store)?;
+        let cost = self.in_flight.pop_front().unwrap_or(0);
+        self.in_flight_bytes -= cost;
+        self.advance(on_progress)?;
+        Ok(())
+    }
+
+    /// A worker failed on block `id`: the conversion is dead, every later call but `store` and
+    /// `cursor` is refused.
+    pub fn fail(&mut self, _id: JobId) {
+        self.failed = true;
+    }
+}
+
+#[cfg(test)]
+#[path = "stepped_tests.rs"]
+mod tests;
