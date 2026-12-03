@@ -35,7 +35,7 @@ hagan falta; conservar informes y muestras que documenten resultados.
 ### Fuzzing (opcional)
 
 Objetivos `cargo-fuzz` para el lector de formato y el preflight LAS/LAZ; no se ejecutan en
-`scripts/check.sh` ni en CI, pero `check.sh` sí comprueba que el crate compila, está formateado
+`scripts/check.sh`, pero `check.sh` sí comprueba que el crate compila, está formateado
 y reproduce sus semillas ([Tests](#tests)). Uso y gestión de crashes: [fuzz/README.md](fuzz/README.md).
 
 ## Tests
@@ -47,7 +47,7 @@ y `scripts/check.sh` cierra antes de un push. Los comandos usan `--profile fast`
 | Nivel | Comando | Alcance | Duración | Requisitos |
 | --- | --- | --- | --- | --- |
 | Edición | `cargo test -p <crate> --lib --profile fast --offline <filtro>` | Tests unitarios de un crate, filtrados por nombre | segundos (los crates grandes: `viewer_wasm` lib 169 s, `viewer_render_wgpu` lib 100 s, `viewer_convert` lib 76 s, sin filtro) | Adaptador GPU para los tests con `adapter` en su ruta |
-| Integración por crate | `cargo test -p <crate> --test <binario> --profile fast --offline` | Un binario de `crates/<crate>/tests/` por área (`viewer_format`, `viewer_core`, `viewer_convert`, `viewer_render_wgpu`, `viewer_wasm`) | segundos a minutos | Datos de prueba según el binario, ver la tabla de exclusiones |
+| Integración por crate | `cargo test -p <crate> --test <binario> --profile fast --offline` | Un binario de `crates/<crate>/tests/` por área (`viewer_format`, `viewer_core`, `viewer_convert`, `viewer_render_wgpu`) | segundos a minutos | Datos de prueba según el binario, ver la tabla de exclusiones |
 | Workspace | `cargo test --workspace --offline` | Todo lo anterior | 6 min 58 s | Los de arriba |
 | Gate completo | `scripts/check.sh` | Tests y clippy (nativo, `--all-features`, wasm32), paridades wasm32/nativo, docs, enlaces, índices, layout | minutos: ejecutar en segundo plano | Toolchain wasm32, `wasm-bindgen` CLI, Node, Python 3, adaptador GPU; los pasos de fuzz exigen nightly y toolchain C++ (o `FUZZ_CHECK=0`) |
 | Node | `node --test examples/web-host/tests/*.test.mjs` | Host web: protocolo, workers, métricas, conversor | 7 s | Node |

@@ -1,6 +1,6 @@
 // RF-07 dynamic px mode: a pure controller that picks the target voxel pixels from frame-cost
 // windows. It owns no clock and no timers; the caller closes a window every WINDOW_MS and calls
-// `update`. Rule (docs/plans/mejoras-pendientes-13-11-2026.md, B4): coarsen one step when the
+// `update`. Rule (docs/records/archive/mejoras-pendientes-13-11-2026.md, B4): coarsen one step when the
 // window's p95 is over budget, refine one step after consecutive windows with headroom, and wait
 // DWELL_MS after any change so the scene does not oscillate.
 
