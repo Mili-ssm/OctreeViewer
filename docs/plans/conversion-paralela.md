@@ -128,7 +128,7 @@ y [0024](../adr/0024-hilos-wasm-opcionales-con-coop-coep.md).
   dentro de una llamada wasm); sirve los spools en trozos acotados; es dueño de ids, *commit* y escritor. Precisa los
   ADR 0015 y 0017 (nuevo ADR si cambia alguna decisión) y registra que el propietario dejó sin efecto la condición de
   M6 > 60 min.
-- [ ] **4b, spike y M4:** pool de N workers con el `WebAssembly.Module` compilado una vez y enviado a cada uno;
+- [ ] **4b, spike y M4** (puerta previa del ADR 0063 medida el 03-12-2026: pasa, el coordinador se queda con el 2,2 % del tiempo por bloque; [registro](../records/benchmarks/CONVERSION_PARALELA_T4B_PUERTA_03-12-2026.md))**:** pool de N workers con el `WebAssembly.Module` compilado una vez y enviado a cada uno;
   preparación de bloques en el pool, conducida desde JS, y escritor único en orden. Medir con Belvedere en Chrome:
   N = 1, 2, 4, la PSS por worker añadido (repartir `ram_budget` entre spools del coordinador y N × tope por worker;
   reciclar workers tras trabajos grandes) y el coste de copiar entre memorias wasm (transferir no evita las copias

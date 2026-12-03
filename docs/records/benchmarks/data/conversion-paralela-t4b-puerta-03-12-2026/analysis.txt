@@ -1,0 +1,23 @@
+U1 total 162003.3 writing 35819.3 blocks 3941 8518efc0
+U2 total 164566.5 writing 36267.7 blocks 3941 8518efc0
+U3 total 162063.8 writing 35957.5 blocks 3941 8518efc0
+P1 total 165855.7 writing 37494.5 blocks 3941 8518efc0
+P2 total 163243.8 writing 36244.7 blocks 3941 8518efc0
+P3 total 162693.9 writing 36107.3 blocks 3941 8518efc0
+C1 total 163656.6 writing 36453 blocks 3941 8518efc0
+P1 n 3941 sum ms read 5984 tier 141 decode 3100 prepare 31056 write 313 io 283  | sum blocks 37353 vs stage 37494
+   split (a)tier 141 (b)decode 3100 (c)prepare 31056 (d)write 313 [of which io 283, writer cpu 30] (e)read-rest 2744, stage-outside-timers 141
+   bytes stored 1259.2 MB logical 6192.2 MB prepared 925.0 MB points 132822553
+P2 n 3941 sum ms read 5686 tier 133 decode 2986 prepare 29998 write 336 io 315  | sum blocks 36020 vs stage 36245
+   split (a)tier 133 (b)decode 2986 (c)prepare 29998 (d)write 336 [of which io 315, writer cpu 20] (e)read-rest 2568, stage-outside-timers 225
+   bytes stored 1259.2 MB logical 6192.2 MB prepared 925.0 MB points 132822553
+P3 n 3941 sum ms read 5697 tier 133 decode 2986 prepare 29826 write 274 io 252  | sum blocks 35797 vs stage 36107
+   split (a)tier 133 (b)decode 2986 (c)prepare 29826 (d)write 274 [of which io 252, writer cpu 22] (e)read-rest 2578, stage-outside-timers 310
+   bytes stored 1259.2 MB logical 6192.2 MB prepared 925.0 MB points 132822553
+stored median 298131 p90 624802 max 1538083 min 42
+prepared median 232270 p90 449156 max 632206 min 37
+logical median 1376172 p90 3474360 max 7794630 min 42
+points median 31458 p90 64340 max 144345 min 1
+zero stored blocks 0
+P2 sizes equal True
+P3 sizes equal True

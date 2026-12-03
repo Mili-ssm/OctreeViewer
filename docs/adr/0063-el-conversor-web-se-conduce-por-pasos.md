@@ -48,3 +48,6 @@ Estado: Aceptada · Fecha: 03-12-2026 · Decide: propietario (aprobada el 03-12-
 
 ## Evidencia
 [Plan de conversión paralela](../plans/conversion-paralela.md) (tarea 4) · [T3](../records/benchmarks/CONVERSION_PARALELA_T3_28-11-2026.md) · [JSPI en V8](https://v8.dev/blog/jspi) · [Asyncify en Emscripten](https://emscripten.org/docs/porting/asyncify.html) · [`SharedArrayBuffer` en MDN](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/SharedArrayBuffer)
+
+## Revisión 03-12-2026
+La primera condición de «Revisar si» está medida y no se da: el coordinador se queda con el 2,2 % del tiempo por bloque (límite 2/3) y las cuatro copias cuestan 0,05 ms por bloque frente a 9,1 ms ([registro](../records/benchmarks/CONVERSION_PARALELA_T4B_PUERTA_03-12-2026.md); Node V8, Belvedere, no Chrome). Con esa revisión la fase de bloques es el 22 % del total, no el 20 % del contexto.
