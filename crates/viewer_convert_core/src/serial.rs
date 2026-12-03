@@ -1,5 +1,6 @@
 //! Single-threaded conversion and validation over caller-supplied byte sources and sinks. The
-//! block loop uses the same [`prepare_planned_block`] and [`write_prepared`] as the native
+//! block loop steps a [`SteppedConversion`] inline, which uses the same
+//! [`crate::blocks::prepare_planned_block`] and [`crate::blocks::write_prepared`] as the native
 //! parallel `stream_blocks`, so both write identical bytes. Publishing the pair is the host's job.
 
 use std::collections::HashSet;
