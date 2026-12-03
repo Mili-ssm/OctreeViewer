@@ -170,11 +170,11 @@ Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución comp
   - `step_inline` con trabajos en vuelo devuelve `PoolProtocol`; `finish` con bloques sin aplicar, también.
   - La ventana cuenta, de los trabajos emitidos y no aplicados, sus bytes de entrada más sus bytes lógicos como cota de la salida.
 
-- [ ] **Step 1:** test `results_applied_from_a_pool_match_the_serial_bytes`: 4 `BlockWorker` reconstruidos desde `worker_context` completan los trabajos en orden inverso dentro de la ventana y se entregan cuando `cursor()` los pide; salida igual a la de `convert_serial`. Con `MemSpoolStore` y con `HybridSpoolStore`.
-- [ ] **Step 2:** tests de protocolo, cada uno espera `ConvertError::PoolProtocol` y ningún pánico: `a_result_out_of_order_is_refused`, `a_result_of_another_epoch_is_refused`, `a_repeated_result_is_refused`, `nothing_is_accepted_after_a_failure`, `finishing_early_is_refused`, `stepping_inline_with_jobs_in_flight_is_refused`.
-- [ ] **Step 3:** test `the_window_bounds_jobs_in_flight`: con `max_bytes` menor que dos bloques, `Wait` tras el primero y nueva emisión tras aplicarlo; con `max_bytes = 0`, de uno en uno (Review Focus 3).
-- [ ] **Step 4:** test `a_shared_spool_is_released_after_its_last_block` (Review Focus 5): `store.stats().live_spools` no baja hasta aplicar el último bloque que lee el spool.
-- [ ] **Step 5:** `cargo test -p viewer_convert_core --profile fast --offline stepped` → falla; implementar; repetir → pasa. Commit `feat(convert): pool protocol of the stepped conversion`.
+- [x] **Step 1:** test `results_applied_from_a_pool_match_the_serial_bytes`: 4 `BlockWorker` reconstruidos desde `worker_context` completan los trabajos en orden inverso dentro de la ventana y se entregan cuando `cursor()` los pide; salida igual a la de `convert_serial`. Con `MemSpoolStore` y con `HybridSpoolStore`.
+- [x] **Step 2:** tests de protocolo, cada uno espera `ConvertError::PoolProtocol` y ningún pánico: `a_result_out_of_order_is_refused`, `a_result_of_another_epoch_is_refused`, `a_repeated_result_is_refused`, `nothing_is_accepted_after_a_failure`, `finishing_early_is_refused`, `stepping_inline_with_jobs_in_flight_is_refused`.
+- [x] **Step 3:** test `the_window_bounds_jobs_in_flight`: con `max_bytes` menor que dos bloques, `Wait` tras el primero y nueva emisión tras aplicarlo; con `max_bytes = 0`, de uno en uno (Review Focus 3).
+- [x] **Step 4:** test `a_shared_spool_is_released_after_its_last_block` (Review Focus 5): `store.stats().live_spools` no baja hasta aplicar el último bloque que lee el spool.
+- [x] **Step 5:** `cargo test -p viewer_convert_core --profile fast --offline stepped` → falla; implementar; repetir → pasa. Commit `feat(convert): pool protocol of the stepped conversion`.
 
 ### Task 8: wasm bindings for the coordinator and the block worker
 
