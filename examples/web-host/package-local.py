@@ -61,6 +61,8 @@ def main() -> None:
     min_length_js = (HOST / "min-length.mjs").read_text(encoding="utf-8")
     converter_api_js = (HOST / "converter-api.mjs").read_text(encoding="utf-8")
     converter_worker_js = (HOST / "converter-worker.js").read_text(encoding="utf-8")
+    block_worker_js = (HOST / "block-worker.js").read_text(encoding="utf-8")
+    block_pool_js = (HOST / "block-pool.mjs").read_text(encoding="utf-8")
     spool_tiers_js = (HOST / "spool-tiers.mjs").read_text(encoding="utf-8")
     converter_ui_js = (HOST / "converter-ui.mjs").read_text(encoding="utf-8")
     range_source_js = (HOST / "http-range-source.mjs").read_text(encoding="utf-8")
@@ -132,12 +134,32 @@ def main() -> None:
         "",
         "converter WASM import",
     )
+    # The module is compiled once from the embedded bytes and shared with the block workers.
     converter_worker_js = require_replace(
         converter_worker_js,
-        "await init();",
-        "await __wbg_init(__CONVERTER_WASM_BYTES__);",
+        "compiledWasm = await compileWasm();\n    await init({ module_or_path: compiledWasm });",
+        "compiledWasm = await WebAssembly.compile(__CONVERTER_WASM_BYTES__);\n    await __wbg_init({ module_or_path: compiledWasm });",
         "converter WASM init",
     )
+    # Nested workers load from a Blob URL on file://, like the viewer's own Blob workers.
+    converter_worker_js = require_replace(
+        converter_worker_js,
+        'new Worker(new URL("./block-worker.js", self.location.href), { type: "module" })',
+        "new Worker(BLOCK_WORKER_URL)",
+        "block worker spawn",
+    )
+    block_pool_import = 'import { effectiveBlockWorkers, runBlockPool } from "./block-pool.mjs";\n'
+    converter_worker_js = require_replace(converter_worker_js, block_pool_import, "", "block pool import")
+    inline_block_pool_js = re.sub(r"^export ", "", block_pool_js, flags=re.MULTILINE)
+    # The block worker gets its module from the converter worker (init message): glue only, no bytes.
+    block_worker_js = require_replace(
+        block_worker_js, wasm_import_line(block_worker_js, "block worker WASM import"), "", "block worker WASM import"
+    )
+    block_worker_js = require_replace(
+        block_worker_js, "await init({ module_or_path: module });", "await __wbg_init({ module_or_path: module });",
+        "block worker WASM init",
+    )
+    block_worker_source = wasm_js + "\n" + block_worker_js
     spool_tiers_import = 'import { createMemorySyncHandle, createSpoolHost, removeWithRetry } from "./spool-tiers.mjs";\n'
     converter_worker_js = require_replace(converter_worker_js, spool_tiers_import, "", "spool tiers import")
     inline_spool_tiers_js = re.sub(r"^export ", "", spool_tiers_js, flags=re.MULTILINE)
@@ -148,9 +170,14 @@ def main() -> None:
     converter_worker_source = (
         f'const __CONVERTER_WASM_BYTES__ = Uint8Array.from(atob("{wasm_bytes}"), '
         "(value) => value.charCodeAt(0));\n"
+        + f"const BLOCK_WORKER_SOURCE = {inline_json(block_worker_source)};\n"
+        + "const BLOCK_WORKER_URL = URL.createObjectURL("
+        '(new Blob([BLOCK_WORKER_SOURCE], { type: "text/javascript" })));\n'
         + wasm_js
         + "\n"
         + inline_spool_tiers_js
+        + "\n"
+        + inline_block_pool_js
         + "\n"
         + converter_worker_js
     )
@@ -336,11 +363,28 @@ def main() -> None:
         embed_converter_import.replace('"../../pkg/viewer_wasm.js"', '"./viewer_wasm.js"'),
         "embeddable converter WASM import",
     )
+    # The embedded workers sit next to the bindings, not two folders up.
+    embed_converter_worker_js = require_replace(
+        embed_converter_worker_js,
+        'new URL("../../pkg/viewer_wasm_bg.wasm", self.location.href)',
+        'new URL("./viewer_wasm_bg.wasm", self.location.href)',
+        "embeddable converter WASM URL",
+    )
+    embed_block_worker_js = (HOST / "block-worker.js").read_text(encoding="utf-8")
+    embed_block_import = wasm_import_line(embed_block_worker_js, "embeddable block worker WASM import")
+    embed_block_worker_js = require_replace(
+        embed_block_worker_js,
+        embed_block_import,
+        embed_block_import.replace('"../../pkg/viewer_wasm.js"', '"./viewer_wasm.js"'),
+        "embeddable block worker WASM import",
+    )
     (embed_dir / "viewer-api.mjs").write_text(viewer_api_js, encoding="utf-8")
     (embed_dir / "converter-api.mjs").write_text(
         (HOST / "converter-api.mjs").read_text(encoding="utf-8"), encoding="utf-8"
     )
     (embed_dir / "spool-tiers.mjs").write_text(spool_tiers_js, encoding="utf-8")
+    (embed_dir / "block-pool.mjs").write_text(block_pool_js, encoding="utf-8")
+    (embed_dir / "block-worker.js").write_text(embed_block_worker_js, encoding="utf-8")
     (embed_dir / "converter-worker.js").write_text(embed_converter_worker_js, encoding="utf-8")
     (embed_dir / "viewer-worker.js").write_text(embed_worker_js, encoding="utf-8")
     (embed_dir / "build-worker.js").write_text(embed_build_worker_js, encoding="utf-8")

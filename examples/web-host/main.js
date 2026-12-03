@@ -37,6 +37,7 @@ const optionFields = {
     maxError: document.getElementById("opt-max-error"),
     plannerBudgetMiB: document.getElementById("opt-planner-budget"),
     ramBudgetGB: document.getElementById("opt-ram-budget"),
+    blockWorkers: document.getElementById("opt-block-workers"),
 };
 const statsRoot = document.getElementById("stats");
 const statusRoot = document.getElementById("renderer-status");

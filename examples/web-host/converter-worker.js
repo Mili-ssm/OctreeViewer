@@ -3,7 +3,8 @@ import { createMemorySyncHandle, createSpoolHost, removeWithRetry } from "./spoo
 import { effectiveBlockWorkers, runBlockPool } from "./block-pool.mjs";
 
 // Compiled once and kept: the block workers receive this module instead of compiling their own.
-let wasmModule = null;
+// (Not `wasmModule`: the generated bindings declare that name in the packaged single script.)
+let compiledWasm = null;
 
 async function compileWasm() {
     const url = new URL("../../pkg/viewer_wasm_bg.wasm", self.location.href);
@@ -17,8 +18,8 @@ async function compileWasm() {
 
 // One call site: package-local.py swaps it for the embedded-bytes initializer.
 async function initWasm() {
-    wasmModule = await compileWasm();
-    await init({ module_or_path: wasmModule });
+    compiledWasm = await compileWasm();
+    await init({ module_or_path: compiledWasm });
 }
 
 // Nested workers are created like this one is loaded: package-local.py swaps it for a Blob worker.
@@ -252,7 +253,7 @@ async function convertWithCore(file, options) {
             // Task 12 measures the real per-worker peak; until then the window is what the budget leaves.
             const maxBytes = Math.max(MIN_WINDOW_BYTES, ramBudget - spoolBudget - workers * BLOCK_WORKER_PEAK_BYTES);
             ({ workersUsed } = await runBlockPool({
-                converter, workers, spawn: spawnBlockWorker, wasmModule, maxBytes, signal: session.abort.signal,
+                converter, workers, spawn: spawnBlockWorker, wasmModule: compiledWasm, maxBytes, signal: session.abort.signal,
             }));
             summary = converter.finish();
         } else {

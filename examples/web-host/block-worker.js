@@ -5,7 +5,7 @@ let worker = null;
 
 async function start({ module, context }) {
     await init({ module_or_path: module });
-    worker = WasmBlockWorker.new(context);
+    worker = new WasmBlockWorker(context);
     self.postMessage({ type: "ready" });
 }
 

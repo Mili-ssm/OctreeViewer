@@ -17,6 +17,7 @@ Manual probes, not run by `scripts/check.sh` (the Node tests in `tests/` are). S
 | `lod-reuse.browser.mjs` | Dedicated-worker dataset and GPU resource reuse | Worker probe; WebGPU adapter |
 | `lod-session.browser.mjs` | Dataset ownership and atomic replacement | Worker probe; WebGPU adapter |
 | `nested-worker.browser.mjs` + `nested-worker.html`, `nested-worker-outer.mjs`, `nested-worker-inner.mjs`, `nested-worker.run.py` | Nested workers, `WebAssembly.Module` and `ArrayBuffer` transfer to a nested worker, for module workers and Blob-URL classic workers (no GPU, no wasm build) | `python3 examples/web-host/tests/browser/nested-worker.run.py [chromium\|firefox]` ([results](#nested-worker-probe)) |
+| `block-pool.run.py` | Convert the sample with 1 and 2 block workers from HTTP and from the packaged `file://` build, compare SHA-256, cancel with 2 workers | `python3 examples/web-host/tests/browser/block-pool.run.py` ([results](#block-pool-probe)) |
 | `presentation.browser.mjs` + `presentation.html` | Independent WebGPU clear/readback versus the real scene, picking | Open `tests/browser/presentation.html`; read `window.presentationResults` |
 | `progress.browser.mjs` | Host DOM/export on progress-only updates (no GPU) | Playwright `browser_run_code_unsafe` with `filename` ([details](#progress-statistics-regression)) |
 | `r3-fixtures.browser.mjs` | Relative depths of the three R3 fixtures (no GPU) | Build `target/r3-fixtures/pkg` as in the file header, import the module and call `probe()` |
@@ -37,6 +38,17 @@ The throwaway cube-pool spike (`probes/spike-cube-pool-synthetic.mjs`, Node) liv
 | 03-12-2026 | Firefox | not run | not run |
 
 Firefox was not run: Playwright 1.65.2 expects `firefox-1572`, which is not installed, and the installed `firefox-1555` fails with `Browser.new_page: Protocol error (Browser.setDownloadOptions) ... "downloadOptions.legacyInterceptor" - false which is not described in this scheme`. Nothing was installed; rerun after `playwright install firefox`.
+
+## Block pool probe
+
+`tests/browser/block-pool.run.py` drives the demo page's Convert panel in Chromium with Playwright for Python (`pip install playwright`, not a declared dependency; fresh bindings in `pkg/` via `scripts/build-wasm-bindings.sh`). It converts `data/samples/fs_e432_n4002_18.las` (149,730 points; `BLOCK_POOL_INPUT` overrides it) with the option `blockWorkers` 1 and 2, from a local `http.server` over the repository root and from the packaged build (`package-local.py` into a temporary folder, opened from `file://`), downloads the `.oct` and `.octattrs` and requires the four of each to be byte-identical. It also checks that the pool really ran: Playwright sees the converter worker plus its two nested block workers (3 workers) against 1 without the pool. Then it cancels a conversion with 2 block workers over HTTP (an input of 40 copies of the sample's points, so the cancel lands while the pool writes) and polls OPFS for up to 20 s: no `.partial` file may remain (a finished conversion keeps its `.partial` output until it is downloaded or replaced, so a cancel run that completes would fail the notice check). Every wait has a timeout. The packaged build has no OPFS (Chrome `file://`), so the cancel run is HTTP only. Exit code 1: a failed check; 2: Chromium could not be launched. `BLOCK_POOL_CHROMIUM` overrides the browser executable. It runs in about 30 s. Part of the block pool plan (`docs/plans/conversion-paralela-4b-pool-de-bloques.md`, Task 10).
+
+| Date | Browser | `.oct` SHA-256 (all four runs) | Result |
+| --- | --- | --- | --- |
+| 03-12-2026 | Chromium 159.0.8154.6 (headless, Playwright 1.65.2) | `b39acec544853f99898a4d8c29fb975daa1cd4578e4fd5142ddbf0e504f36af9` | HTTP and `file://`, 1 and 2 workers: identical `.oct` and `.octattrs` (`cae9edbb98ad143870e747c5327f4becfa5b4136b1e20d0e3206a7f2ab6cd90e`); 3 workers spawned with `blockWorkers` 2; cancel: `Conversion cancelled.`, no partials |
+| 03-12-2026 | Firefox | not run | Not run: the Firefox binary is missing (see the [nested worker probe](#nested-worker-probe)) |
+
+The probe found two defects in the Task 10a worker code, fixed with it: `block-worker.js` called `WasmBlockWorker.new(context)` but the binding is a constructor, and `converter-worker.js` declared a top-level `wasmModule` that the generated bindings also declare, which is a syntax error in the packaged single script.
 
 ## Reproduce a cache/camera diagnostic in Firefox
 
