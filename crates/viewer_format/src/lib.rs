@@ -26,6 +26,7 @@ mod paged_index;
 #[cfg(not(target_arch = "wasm32"))]
 mod parallel_reader;
 mod prepare;
+mod prepared_bytes;
 mod quantization;
 mod quantized_occupancy;
 mod ranges;
