@@ -96,6 +96,10 @@ impl PreparedPointBlock {
                 },
                 _ => return Err(malformed("invalid stored column kind")),
             };
+            // Absent and derived columns keep their slot with zero lengths (see `layout.rs`).
+            if !stored.is_present() && (stored_length != 0 || raw_length != 0) {
+                return Err(malformed("absent or derived column has a payload"));
+            }
             payloads.push(PayloadDirectoryEntry {
                 offset,
                 stored_length,

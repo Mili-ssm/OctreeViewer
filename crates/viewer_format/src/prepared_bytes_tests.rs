@@ -12,12 +12,14 @@ use crate::layout::StoredColumn;
 use crate::test_support::{prefix_of, v8_crs};
 use crate::{
     BlockCodec, DisplayColourSource, FormatError, FormatMetadata, FormatVersion, FormatWriter,
-    FormatWriterOptions, GlobalFrame, NodeCell, PointDistanceQuantiles, PreparedPointBlock,
-    SourcePointBlock, prepare_point_block,
+    FormatWriterOptions, GlobalFrame, NodeAttributeRange, NodeCell, PointDistanceQuantiles,
+    PreparedPointBlock, SourcePointBlock, prepare_point_block,
 };
 
 const LEVEL: u32 = 41;
 const ROWS: usize = 256;
+/// Encoded size of one payload table entry, as `prepared_bytes` writes it.
+const PAYLOAD_ENTRY_BYTES: usize = super::PAYLOAD_ENTRY_BYTES;
 
 type Damage = fn(&mut PreparedPointBlock);
 
@@ -85,8 +87,12 @@ fn dataset() -> (FormatMetadata, Vec<SourcePointBlock>) {
         let positions = (0..ROWS)
             .map(|row| {
                 let fraction = (row as f64 + 0.5) / ROWS as f64;
+                // Off the quantization grid, so the quantization error is not zero.
+                let off_grid = 1.0e-6 * (row % 7) as f64;
                 std::array::from_fn(|axis| {
-                    bounds.min()[axis] + (bounds.max()[axis] - bounds.min()[axis]) * fraction
+                    bounds.min()[axis]
+                        + (bounds.max()[axis] - bounds.min()[axis]) * fraction
+                        + off_grid
                 })
             })
             .collect();
@@ -166,7 +172,9 @@ fn bytes_of(block: &PreparedPointBlock) -> Vec<u8> {
 #[test]
 fn a_prepared_block_written_from_bytes_gives_the_same_file() {
     let direct = prepared_blocks();
-    // The fixture must exercise every column kind, or the comparison below proves less.
+    // The comparison below proves less unless the fixture covers the Constant and Dictionary
+    // codecs and both a block without derived columns and blocks with them; it also needs a
+    // non-zero origin and quantization error to prove those fields cross.
     let codecs: Vec<_> = direct
         .iter()
         .flat_map(|block| block.payloads.iter().map(|payload| payload.codec))
@@ -188,10 +196,20 @@ fn a_prepared_block_written_from_bytes_gives_the_same_file() {
         "block 1 is LOD, 2 and 3 leaves"
     );
 
+    assert!(direct.iter().any(|block| block.quantization_error != 0.0));
+    assert!(direct.iter().any(|block| block.origin_quanta != [0; 3]));
+
     let round_tripped: Vec<_> = direct
         .iter()
         .map(|block| PreparedPointBlock::from_bytes(&bytes_of(block)).unwrap())
         .collect();
+    for (original, decoded) in direct.iter().zip(&round_tripped) {
+        assert_eq!(
+            original.quantization_error.to_bits(),
+            decoded.quantization_error.to_bits()
+        );
+        assert_eq!(original.origin_quanta, decoded.origin_quanta);
+    }
     assert_eq!(write_all(round_tripped), write_all(prepared_blocks()));
 }
 
@@ -225,8 +243,49 @@ fn malformed_prepared_bytes_are_an_error() {
     huge[length_at..length_at + 8].copy_from_slice(&u64::MAX.to_le_bytes());
     assert!(PreparedPointBlock::from_bytes(&huge).is_err());
 
+    // Tags and counts at known positions, read back from the end of a block with one empty range.
+    let bytes_len = block.bytes.len();
+    let table_at = length_at + 8 + bytes_len + 8;
+    let entry_at = |index: usize| table_at + index * PAYLOAD_ENTRY_BYTES;
+    let mut empty_range = prepared_blocks().remove(1);
+    empty_range.ranges = vec![NodeAttributeRange::new(
+        0,
+        AttributeValues::U8(Vec::new()),
+        AttributeValues::U8(Vec::new()),
+    )];
+    let with_range = bytes_of(&empty_range);
+    assert!(PreparedPointBlock::from_bytes(&with_range).is_ok());
+    let end = with_range.len();
+    let hostile: [(&str, Vec<u8>, usize, &[u8]); 6] = [
+        ("unknown codec", valid.clone(), entry_at(0) + 24, &[200]),
+        ("unknown column kind", valid.clone(), entry_at(0) + 29, &[9]),
+        ("unknown value tag", with_range.clone(), end - 18, &[99]),
+        (
+            "payload count far beyond the input",
+            valid.clone(),
+            table_at - 8,
+            &u64::MAX.to_le_bytes(),
+        ),
+        (
+            "range count far beyond the input",
+            with_range.clone(),
+            end - 30,
+            &u64::MAX.to_le_bytes(),
+        ),
+        (
+            "value count far beyond the input",
+            with_range,
+            end - 17,
+            &u64::MAX.to_le_bytes(),
+        ),
+    ];
+    for (name, mut bytes, at, patch) in hostile {
+        bytes[at..at + patch.len()].copy_from_slice(patch);
+        assert!(PreparedPointBlock::from_bytes(&bytes).is_err(), "{name}");
+    }
+
     // Payload tables the writer would index out of range or underflow on.
-    let broken: [(&str, Damage); 5] = [
+    let broken: [(&str, Damage); 8] = [
         ("gap", |block| block.payloads[1].offset += 1),
         ("overlap", |block| block.payloads[1].offset -= 1),
         ("first offset not 0", |block| {
@@ -238,6 +297,27 @@ fn malformed_prepared_bytes_are_an_error() {
         ("ends after the bytes", |block| {
             block.bytes.pop();
         }),
+        ("lengths overflow u64", |block| {
+            block.payloads[0].stored_length = u64::MAX;
+            block.payloads[1].offset = u64::MAX;
+            block.payloads[1].stored_length = 1;
+        }),
+        ("derived column with a payload", |block| {
+            let payload = block
+                .payloads
+                .iter_mut()
+                .find(|payload| payload.stored_length != 0)
+                .unwrap();
+            payload.stored = StoredColumn::Derived { from: 0 };
+        }),
+        ("absent column with a payload", |block| {
+            let payload = block
+                .payloads
+                .iter_mut()
+                .find(|payload| payload.stored_length != 0)
+                .unwrap();
+            payload.stored = StoredColumn::Absent;
+        }),
     ];
     for (name, damage) in broken {
         let mut damaged = prepared_blocks().remove(1);
@@ -247,5 +327,79 @@ fn malformed_prepared_bytes_are_an_error() {
             matches!(result, Err(FormatError::MalformedBlock(_))),
             "{name}"
         );
+    }
+}
+
+#[test]
+fn ranges_of_every_attribute_type_round_trip() {
+    use AttributeValues::*;
+    let values = [
+        U8(vec![0, 1, 254, 255]),
+        I8(vec![i8::MIN, -1, 3, i8::MAX]),
+        U16(vec![0, 7, 40_000, u16::MAX]),
+        I16(vec![i16::MIN, -300, 5, i16::MAX]),
+        U32(vec![1, 70_000, u32::MAX - 1, u32::MAX]),
+        I32(vec![i32::MIN, -70_000, 9, i32::MAX]),
+        U64(vec![1, u64::from(u32::MAX) + 1, u64::MAX - 1, u64::MAX]),
+        I64(vec![i64::MIN, -(1 << 40), 12, i64::MAX]),
+        F32(vec![
+            -1.5,
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            -0.0,
+            2.25,
+        ]),
+        F64(vec![
+            -1.5,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            -0.0,
+            2.25,
+        ]),
+    ];
+    let mut block = prepared_blocks().remove(1);
+    block.ranges = values
+        .iter()
+        .enumerate()
+        .map(|(index, min)| {
+            NodeAttributeRange::new(
+                index as u32 + 1,
+                min.clone(),
+                values[(index + 3) % 10].clone(),
+            )
+        })
+        .collect();
+
+    let bytes = bytes_of(&block);
+    let decoded = PreparedPointBlock::from_bytes(&bytes).unwrap();
+    assert_eq!(bytes_of(&decoded), bytes);
+    assert_eq!(decoded.ranges.len(), block.ranges.len());
+    for (original, decoded) in block.ranges.iter().zip(&decoded.ranges) {
+        assert_eq!(original.schema_index(), decoded.schema_index());
+        for (a, b) in [
+            (original.min(), decoded.min()),
+            (original.max(), decoded.max()),
+        ] {
+            assert_eq!(bits_of(a), bits_of(b));
+        }
+    }
+}
+
+/// Variant name and every element as raw bits, so NaN and signed zero compare exactly.
+fn bits_of(values: &AttributeValues) -> (&'static str, Vec<u64>) {
+    use AttributeValues::*;
+    match values {
+        U8(v) => ("U8", v.iter().map(|&x| u64::from(x)).collect()),
+        I8(v) => ("I8", v.iter().map(|&x| x as u64).collect()),
+        U16(v) => ("U16", v.iter().map(|&x| u64::from(x)).collect()),
+        I16(v) => ("I16", v.iter().map(|&x| x as u64).collect()),
+        U32(v) => ("U32", v.iter().map(|&x| u64::from(x)).collect()),
+        I32(v) => ("I32", v.iter().map(|&x| x as u64).collect()),
+        U64(v) => ("U64", v.clone()),
+        I64(v) => ("I64", v.iter().map(|&x| x as u64).collect()),
+        F32(v) => ("F32", v.iter().map(|x| u64::from(x.to_bits())).collect()),
+        F64(v) => ("F64", v.iter().map(|x| x.to_bits()).collect()),
     }
 }
