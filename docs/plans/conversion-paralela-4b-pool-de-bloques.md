@@ -262,7 +262,7 @@ Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución comp
 - Create: `docs/records/benchmarks/CONVERSION_PARALELA_T4B_<fecha>.md` y su carpeta `data/`
 - Modify: `docs/records/README.md`, `docs/plans/conversion-paralela.md` (casilla 4b), `docs/estado.md`
 
-- [ ] **Step 1:** Node V8, Belvedere, 2 GiB de spools, 5 rondas alternadas por N = 1, 2, 4 con `run-pool.mjs --input`: fase de bloques, total, pico de RSS, memoria wasm del coordinador y por worker, y SHA. N = 1 frente a los 35,96 s de la puerta (límite del 3 %).
-- [ ] **Step 2:** Chrome con OPFS (sonda de la tarea 10), Belvedere, N = 1, 2, 4: tiempo por fase y memoria añadida por worker (diferencia entre N = 2 y N = 1, además del valor absoluto).
-- [ ] **Step 3:** registro fechado con mediana y mínimo–máximo, revisión, perfil, navegador, dataset y equipo; conclusión frente a los criterios de parada del plan de conversión paralela (N = 4 por debajo de ×1,5 en la fase de bloques; memoria con N = 2) y frente a «Revisar si» del ADR 0063 (la memoria wasm del coordinador no crece con N).
+- [x] **Step 1:** Node V8, Belvedere, 2 GiB de spools, 5 rondas alternadas por N = 1, 2, 4 con `run-pool.mjs --input`: fase de bloques, total, pico de RSS, memoria wasm del coordinador y por worker, y SHA. N = 1 frente a los 35,96 s de la puerta (límite del 3 %).
+- [x] **Step 2:** Chrome con OPFS (sonda de la tarea 10), Belvedere, N = 1, 2, 4: tiempo por fase y memoria añadida por worker (diferencia entre N = 2 y N = 1, además del valor absoluto).
+- [x] **Step 3:** registro fechado con mediana y mínimo–máximo, revisión, perfil, navegador, dataset y equipo; conclusión frente a los criterios de parada del plan de conversión paralela (N = 4 por debajo de ×1,5 en la fase de bloques; memoria con N = 2) y frente a «Revisar si» del ADR 0063 (la memoria wasm del coordinador no crece con N).
 - [ ] **Step 4:** llevar las cifras al propietario: valor por defecto de `blockWorkers`, valor medido para `workerPeakBytes`, si reciclar workers tras bloques grandes hace falta, y sí o no a la 4c. No se cambia ningún valor por defecto sin su respuesta.
