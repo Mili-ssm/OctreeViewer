@@ -46,11 +46,15 @@ const MIN_EXTRA_BYTES: usize = 4 + 1 + 1 + 24 + 48;
 
 impl FormatMetadata {
     /// Appends the internal byte form of this metadata to `out`.
-    pub fn to_context_bytes(&self, out: &mut Vec<u8>) {
+    ///
+    /// # Errors
+    /// [`FormatError::StringTooLong`] for a metadata string over `u32::MAX` bytes; `out` may then
+    /// hold a partial encoding.
+    pub fn to_context_bytes(&self, out: &mut Vec<u8>) -> Result<(), FormatError> {
         out.extend_from_slice(MAGIC);
         let Some(frame) = self.global_frame() else {
             out.push(0);
-            return;
+            return Ok(());
         };
         out.push(1);
         let mut writer = IndexWriter {
@@ -58,9 +62,7 @@ impl FormatMetadata {
             checksum: Crc32::new(),
             length: 0,
         };
-        // Only a string longer than `u32::MAX` bytes can fail, and a `Vec` write cannot.
         self.encode(&mut writer, frame)
-            .expect("a metadata string over 4 GiB cannot be encoded");
     }
 
     fn encode(

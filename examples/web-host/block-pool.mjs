@@ -4,6 +4,7 @@
 
 const MIB = 1024 * 1024;
 const DEFAULT_WORKER_PEAK_BYTES = 256 * MIB;
+const MIN_WINDOW_BYTES = 64 * MIB;
 
 /** Workers that fit the core count and the RAM left after the spools; never below 1. */
 export function effectiveBlockWorkers({
@@ -18,6 +19,19 @@ export function effectiveBlockWorkers({
     const freeBytes = Number.isFinite(ramBudgetBytes) ? ramBudgetBytes - spoolBudgetBytes : Infinity;
     const byMemory = Math.floor(freeBytes / workerPeakBytes);
     return Math.max(1, Math.min(wanted, cores - 1, byMemory));
+}
+
+/**
+ * Bytes of jobs and results in flight: what the RAM budget leaves after the spools and the
+ * workers' peaks, never below 64 MiB so one block always fits.
+ */
+export function blockWindowBytes({
+    ramBudgetBytes,
+    spoolBudgetBytes,
+    workers,
+    workerPeakBytes = DEFAULT_WORKER_PEAK_BYTES,
+}) {
+    return Math.max(MIN_WINDOW_BYTES, ramBudgetBytes - spoolBudgetBytes - workers * workerPeakBytes);
 }
 
 function abortError() {

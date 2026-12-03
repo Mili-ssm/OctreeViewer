@@ -170,7 +170,7 @@ function inlineRun(converter) {
 
 // Runs one binding conversion with `drive(converter)` (default `convert()`); `outputQuota` and
 // `zoneQuota` (bytes) make the fakes write short.
-function bindingConvert(name, input, { outputQuota = Infinity, zoneQuota = Infinity, removed = {}, drive = (converter) => converter.convert() } = {}) {
+function bindingConvert(name, input, { outputQuota = Infinity, zoneQuota = Infinity, removed = {}, onProgress, drive = (converter) => converter.convert() } = {}) {
   const paths = [`${name}.oct`, `${name}.octattrs`].map((file) => join(workDir, file));
   const handles = [
     openFsSyncHandle(paths[0], { quotaBytes: outputQuota }),
@@ -192,7 +192,7 @@ function bindingConvert(name, input, { outputQuota = Infinity, zoneQuota = Infin
         epoch: STEPPED_EPOCH,
         ...removed,
       },
-      undefined,
+      onProgress,
       createSpoolHost({ zones }),
     );
     const summary = drive(converter);
@@ -351,6 +351,36 @@ for (const { name, input } of cases) {
       report(thrown(refusal(() => converter.nextJob(2, 64 * 1024 * 1024))), `the conversion is dead after fail() for ${label}`);
     });
   }
+}
+
+// An `onProgress` that throws stops the conversion and its exception surfaces from the call that
+// was running, never as a plain cancellation; `false` is still the cancellation.
+{
+  const throwing = (event) => {
+    if (event.stage === "writing") throw new Error("boom from onProgress");
+  };
+  const message = (drive) => {
+    try {
+      bindingConvert("throwing-progress", small, { onProgress: throwing, drive });
+    } catch (error) {
+      return String(error?.message ?? error);
+    }
+    return "";
+  };
+  const surfaces = (text) => text.includes("boom from onProgress") && !/cancel/i.test(text);
+  const viaConvert = message((converter) => converter.convert());
+  report(surfaces(viaConvert), `convert() throws what onProgress threw (${viaConvert.slice(0, 60)})`);
+  const viaStepped = message((converter) => steppedRun(converter));
+  report(surfaces(viaStepped), `the stepped path (applyResult) throws what onProgress threw (${viaStepped.slice(0, 60)})`);
+  const viaInline = message(inlineRun);
+  report(surfaces(viaInline), `the stepped path (stepInline) throws what onProgress threw (${viaInline.slice(0, 60)})`);
+  let cancelled = "";
+  try {
+    bindingConvert("cancelling-progress", small, { onProgress: () => false });
+  } catch (error) {
+    cancelled = String(error?.message ?? error);
+  }
+  report(/cancel/i.test(cancelled), `onProgress returning false still cancels (${cancelled.slice(0, 60)})`);
 }
 
 // V8 fixes the format, row order, points per block and divisions, and `attrCodec` was removed

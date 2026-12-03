@@ -35,6 +35,14 @@ impl FormatVersion {
         crate::layout::StorageLayout::from_version(self).map(|_| ())
     }
 
+    /// The version a header or context names; one this crate does not know stays `Unknown`.
+    pub const fn from_identity(major: u16, revision: u32) -> Self {
+        match (major, revision) {
+            (8, 0) => Self::V8,
+            _ => Self::Unknown { major, revision },
+        }
+    }
+
     pub const fn major(self) -> u16 {
         match self {
             Self::V8 => 8,
@@ -139,10 +147,7 @@ pub(crate) fn parse_identity(
     {
         return Err(FormatError::InvalidHeader);
     }
-    let version = match (major, revision) {
-        (8, 0) => FormatVersion::V8,
-        _ => FormatVersion::Unknown { major, revision },
-    };
+    let version = FormatVersion::from_identity(major, revision);
     let role = match flags {
         0 => FileRole::Monolithic,
         1 => FileRole::SplitPrimary,

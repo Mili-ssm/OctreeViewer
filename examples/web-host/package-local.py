@@ -148,7 +148,7 @@ def main() -> None:
         "new Worker(BLOCK_WORKER_URL)",
         "block worker spawn",
     )
-    block_pool_import = 'import { effectiveBlockWorkers, runBlockPool } from "./block-pool.mjs";\n'
+    block_pool_import = 'import { blockWindowBytes, effectiveBlockWorkers, runBlockPool } from "./block-pool.mjs";\n'
     converter_worker_js = require_replace(converter_worker_js, block_pool_import, "", "block pool import")
     inline_block_pool_js = re.sub(r"^export ", "", block_pool_js, flags=re.MULTILINE)
     # The block worker gets its module from the converter worker (init message): glue only, no bytes.

@@ -37,7 +37,7 @@ impl BlockWorker {
         )?;
         out.extend_from_slice(CONTEXT_MAGIC);
         let mut encoder_bytes = Vec::new();
-        encoder.context_bytes(&mut encoder_bytes);
+        encoder.context_bytes(&mut encoder_bytes)?;
         put_u64(out, encoder_bytes.len() as u64);
         out.extend_from_slice(&encoder_bytes);
         for coordinate in plan.frame.origin() {

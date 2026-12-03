@@ -28,7 +28,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 
-import { runBlockPool } from "../../examples/web-host/block-pool.mjs";
+import { blockWindowBytes, runBlockPool } from "../../examples/web-host/block-pool.mjs";
 import { createSpoolHost } from "../../examples/web-host/spool-tiers.mjs";
 import { openFsSyncHandle } from "../../examples/web-host/tests/support/fs-sync-handle.mjs";
 
@@ -46,13 +46,10 @@ const singleInput = cli.input !== undefined;
 const TINY_SPOOL_BUDGET_BYTES = 64 * 1024;
 const JOB_TIMEOUT_MS = 60_000;
 const RUN_TIMEOUT_MS = 20 * 60_000;
-// The window formula of converter-worker.js (ram budget minus spools minus the workers' peaks).
 const GB = 1e9;
 const RAM_BUDGET = Number(cli["ram-budget"] ?? 4 * GB);
 if (!(RAM_BUDGET > 0)) throw new Error("--ram-budget must be a positive number of bytes");
-const BLOCK_WORKER_PEAK_BYTES = 256 * 2 ** 20;
-const MIN_WINDOW_BYTES = 64 * 2 ** 20;
-const windowBytes = (spoolBudget, workers) => Math.max(MIN_WINDOW_BYTES, RAM_BUDGET - spoolBudget - workers * BLOCK_WORKER_PEAK_BYTES);
+const windowBytes = (spoolBudgetBytes, workers) => blockWindowBytes({ ramBudgetBytes: RAM_BUDGET, spoolBudgetBytes, workers });
 
 function fdBlob(fd, start = 0, end = fstatSync(fd).size) {
   return { size: end - start, fd, start, slice: (a, b) => fdBlob(fd, start + a, Math.min(start + b, end)) };

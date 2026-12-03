@@ -1,6 +1,6 @@
 import init, { WasmCoreConverter } from "../../pkg/viewer_wasm.js";
 import { createMemorySyncHandle, createSpoolHost, removeWithRetry } from "./spool-tiers.mjs";
-import { effectiveBlockWorkers, runBlockPool } from "./block-pool.mjs";
+import { blockWindowBytes, effectiveBlockWorkers, runBlockPool } from "./block-pool.mjs";
 
 // Compiled once and kept: the block workers receive this module instead of compiling their own.
 // (Not `wasmModule`: the generated bindings declare that name in the packaged single script.)
@@ -94,8 +94,6 @@ async function cleanup(session, beforeRemoval = () => {}) {
 const DEFAULT_RAM_BUDGET = 4 * GB;
 // Mirrors the converter's default `spoolBudgetBytes`.
 const DEFAULT_SPOOL_BUDGET = 2 * 2 ** 30;
-const BLOCK_WORKER_PEAK_BYTES = 256 * 2 ** 20;
-const MIN_WINDOW_BYTES = 64 * 2 ** 20;
 const MAX_RAM_BUDGET = 8 * GB;
 // Firefox without persistent storage stops writing at 10 GiB - 1 MiB (OPFS_QUOTA_2026-10-29).
 const FIREFOX_TEMPORARY_LIMIT = 10 * 2 ** 30 - 2 ** 20;
@@ -125,7 +123,6 @@ function effectiveWorkers(requested, ramBudget, spoolBudget) {
             hardwareConcurrency: navigator.hardwareConcurrency,
             ramBudgetBytes: ramBudget,
             spoolBudgetBytes: spoolBudget,
-            workerPeakBytes: BLOCK_WORKER_PEAK_BYTES,
         });
     if (effective < requested) {
         self.postMessage({
@@ -257,7 +254,9 @@ async function convertWithCore(file, options) {
         let workersUsed = 1;
         if (workers > 1) {
             // Task 12 measures the real per-worker peak; until then the window is what the budget leaves.
-            const maxBytes = Math.max(MIN_WINDOW_BYTES, ramBudget - spoolBudget - workers * BLOCK_WORKER_PEAK_BYTES);
+            const maxBytes = blockWindowBytes({
+                ramBudgetBytes: ramBudget, spoolBudgetBytes: spoolBudget, workers,
+            });
             ({ workersUsed } = await runBlockPool({
                 converter, workers, spawn: spawnBlockWorker, wasmModule: compiledWasm, maxBytes, signal: session.abort.signal,
             }));

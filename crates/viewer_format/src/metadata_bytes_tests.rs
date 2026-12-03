@@ -10,7 +10,7 @@ use crate::test_metadata::{
 
 fn bytes_of(metadata: &FormatMetadata) -> Vec<u8> {
     let mut bytes = Vec::new();
-    metadata.to_context_bytes(&mut bytes);
+    metadata.to_context_bytes(&mut bytes).unwrap();
     bytes
 }
 

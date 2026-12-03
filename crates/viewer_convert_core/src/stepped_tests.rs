@@ -326,6 +326,69 @@ fn a_malformed_or_cancelled_result_kills_the_conversion() {
     assert_protocol(conversion.finish(), "finish called after an error");
 }
 
+/// Counts the `ReadingAndWritingBlocks` events of a whole inline run.
+fn block_count() -> usize {
+    let store = MemSpoolStore::new(false);
+    let mut conversion = start(&store, 0, &mut |_| true);
+    let mut count = 0;
+    let mut counting = |event: ConversionProgress| {
+        count += usize::from(event.stage == ConversionStage::ReadingAndWritingBlocks);
+        true
+    };
+    while matches!(conversion.step_inline(&mut counting), Ok(Step::Job(_))) {}
+    count
+}
+
+/// Returns `false` on the `last`-th block event and `true` before it.
+fn cancel_on_block(last: usize) -> impl FnMut(ConversionProgress) -> bool {
+    let mut seen = 0;
+    move |event| {
+        seen += usize::from(event.stage == ConversionStage::ReadingAndWritingBlocks);
+        seen < last
+    }
+}
+
+#[test]
+fn cancelling_on_the_last_block_ends_the_conversion_without_a_panic() {
+    let blocks = block_count();
+    assert!(blocks > 1);
+
+    let store = MemSpoolStore::new(false);
+    let mut conversion = start(&store, 0, &mut |_| true);
+    let mut cancel = cancel_on_block(blocks);
+    for _ in 1..blocks {
+        assert!(matches!(
+            conversion.step_inline(&mut cancel),
+            Ok(Step::Job(_))
+        ));
+    }
+    let result = conversion.step_inline(&mut cancel);
+    assert!(
+        matches!(result, Err(ConvertError::Cancelled { .. })),
+        "{result:?}"
+    );
+    assert_protocol(conversion.finish(), "finish called after an error");
+
+    let store = MemSpoolStore::new(false);
+    let mut conversion = start(&store, 0, &mut |_| true);
+    let workers = workers(&conversion);
+    let mut cancel = cancel_on_block(blocks);
+    for index in 0..blocks {
+        let (id, job) = emit(&mut conversion, WIDE);
+        let bytes = prepare(&workers[0], &job);
+        let result = conversion.apply_result(id, &bytes, &mut cancel);
+        if index + 1 < blocks {
+            result.unwrap();
+        } else {
+            assert!(
+                matches!(result, Err(ConvertError::Cancelled { .. })),
+                "{result:?}"
+            );
+        }
+    }
+    assert_protocol(conversion.finish(), "finish called after an error");
+}
+
 #[test]
 fn finishing_early_is_refused() {
     let store = MemSpoolStore::new(false);

@@ -2,7 +2,7 @@
 //! writer as the native CLI, with a Blob as input and two OPFS sync access handles as output.
 //! Spools live in the hybrid store (JS RAM segments plus OPFS spill zones). Everything runs in one synchronous call inside a dedicated worker; cancelling means the host
 //! terminates the worker and deletes the partial files.
-use std::io;
+use std::{cell::RefCell, io, rc::Rc};
 
 use viewer_convert_core::{
     ByteSource, ConversionProgress, ConversionStage, ConvertError, ConvertOptions, HybridConfig,
@@ -141,9 +141,16 @@ pub(crate) fn memory_bytes() -> f64 {
         .into()
 }
 
+/// What a throwing progress callback threw, kept for the call that fails because of it.
+type Thrown = Rc<RefCell<Option<JsValue>>>;
+
 /// Turns progress events into calls of the host callback `{ stage, processedPoints, totalPoints }`;
-/// the callback may return `false` to stop the conversion.
-fn progress_reporter(callback: Option<js_sys::Function>) -> impl FnMut(ConversionProgress) -> bool {
+/// the callback may return `false` to stop the conversion. A callback that throws also stops it:
+/// the exception is kept in `thrown` for [`WasmCoreConverter::failure`].
+fn progress_reporter(
+    callback: Option<js_sys::Function>,
+    thrown: Thrown,
+) -> impl FnMut(ConversionProgress) -> bool {
     move |progress| {
         let Some(callback) = &callback else {
             return true;
@@ -163,9 +170,13 @@ fn progress_reporter(callback: Option<js_sys::Function>) -> impl FnMut(Conversio
         for (key, value) in fields {
             let _ = js_sys::Reflect::set(&event, &JsValue::from_str(key), &value);
         }
-        callback
-            .call1(&JsValue::NULL, &event)
-            .map_or(true, |keep| keep != JsValue::FALSE)
+        match callback.call1(&JsValue::NULL, &event) {
+            Ok(keep) => keep != JsValue::FALSE,
+            Err(exception) => {
+                thrown.borrow_mut().get_or_insert(exception);
+                false
+            }
+        }
     }
 }
 
@@ -194,6 +205,8 @@ pub struct WasmCoreConverter {
     options: ConvertOptions,
     spool_budget: u64,
     on_progress: Option<js_sys::Function>,
+    /// The exception `on_progress` threw, until the failing call reports it.
+    thrown: Thrown,
     spool_host: SpoolHost,
     epoch: u32,
     /// The conversion of the stepped API, between `plan()` and `finish()`.
@@ -238,6 +251,7 @@ impl WasmCoreConverter {
             geometry: geometry_handle,
             attributes: attributes_handle,
             on_progress,
+            thrown: Thrown::default(),
             epoch: epoch(&options)?,
             stepped: None,
             run: Run::Unused,
@@ -269,7 +283,7 @@ impl WasmCoreConverter {
             ));
         }
         self.run = Run::Converted;
-        let mut report = progress_reporter(self.on_progress.clone());
+        let mut report = self.reporter();
         let factory = self.factory();
         let store = new_store(&self.spool_host, self.spool_budget)?;
         let output = convert_serial(
@@ -281,7 +295,7 @@ impl WasmCoreConverter {
             OpfsWriter::new(self.attributes.clone())?,
             &mut report,
         )
-        .map_err(|error| conversion_error("conversion failed", &error))?;
+        .map_err(|error| self.failure("conversion failed", &error))?;
         self.publish(output, store.stats(), &mut report)
     }
 
@@ -359,20 +373,20 @@ impl WasmCoreConverter {
     #[wasm_bindgen(js_name = applyResult)]
     pub fn apply_result(&mut self, epoch: f64, index: f64, bytes: &[u8]) -> Result<(), JsValue> {
         let id = job_id(epoch, index)?;
-        let mut report = progress_reporter(self.on_progress.clone());
+        let mut report = self.reporter();
         self.live()?
             .apply_result(id, bytes, &mut report)
-            .map_err(|error| conversion_error("applying a block failed", &error))
+            .map_err(|error| self.failure("applying a block failed", &error))
     }
 
     /// Prepares and writes the next block on this instance: `"job"`, or `"done"` after the last.
     #[wasm_bindgen(js_name = stepInline)]
     pub fn step_inline(&mut self) -> Result<String, JsValue> {
-        let mut report = progress_reporter(self.on_progress.clone());
+        let mut report = self.reporter();
         match self
             .live()?
             .step_inline(&mut report)
-            .map_err(|error| conversion_error("conversion failed", &error))?
+            .map_err(|error| self.failure("conversion failed", &error))?
         {
             Step::Job(_) => Ok("job".to_owned()),
             Step::Done => Ok("done".to_owned()),
@@ -399,8 +413,8 @@ impl WasmCoreConverter {
             .ok_or_else(|| JsValue::from_str("the conversion is finished"))?;
         let output = conversion
             .finish()
-            .map_err(|error| conversion_error("conversion failed", &error))?;
-        let mut report = progress_reporter(self.on_progress.clone());
+            .map_err(|error| self.failure("conversion failed", &error))?;
+        let mut report = self.reporter();
         self.publish(output, stats, &mut report)
     }
 
@@ -412,6 +426,25 @@ impl WasmCoreConverter {
 }
 
 impl WasmCoreConverter {
+    fn reporter(&self) -> impl FnMut(ConversionProgress) -> bool + use<> {
+        progress_reporter(self.on_progress.clone(), self.thrown.clone())
+    }
+
+    /// The error a failed core call throws: the exception `on_progress` threw when that is what
+    /// stopped the conversion (so it is never reported as a plain cancellation), else
+    /// [`conversion_error`].
+    fn failure(&self, context: &str, error: &ConvertError) -> JsValue {
+        let Some(exception) = self.thrown.borrow_mut().take() else {
+            return conversion_error(context, error);
+        };
+        let original = exception
+            .dyn_ref::<js_sys::Error>()
+            .map(|error| String::from(error.message()))
+            .or_else(|| exception.as_string())
+            .unwrap_or_else(|| format!("{exception:?}"));
+        js_sys::Error::new(&format!("onProgress threw: {original}")).into()
+    }
+
     fn factory(&self) -> LasFactory<BlobBytes> {
         LasFactory::new(BlobBytes {
             blob: self.input.clone(),
@@ -419,7 +452,7 @@ impl WasmCoreConverter {
     }
 
     fn plan_conversion(&self) -> Result<Stepped, JsValue> {
-        let mut report = progress_reporter(self.on_progress.clone());
+        let mut report = self.reporter();
         let store = new_store(&self.spool_host, self.spool_budget)?;
         SteppedConversion::plan(
             &self.factory(),
@@ -431,7 +464,7 @@ impl WasmCoreConverter {
             self.epoch,
             &mut report,
         )
-        .map_err(|error| conversion_error("conversion failed", &error))
+        .map_err(|error| self.failure("conversion failed", &error))
     }
 
     fn live(&mut self) -> Result<&mut Stepped, JsValue> {
@@ -464,7 +497,7 @@ impl WasmCoreConverter {
             &output.plan,
             report,
         )
-        .map_err(|error| conversion_error("output validation failed", &error))?;
+        .map_err(|error| self.failure("output validation failed", &error))?;
         let result = js_sys::Object::new();
         js_sys::Reflect::set(
             &result,

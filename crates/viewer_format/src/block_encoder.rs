@@ -128,15 +128,16 @@ impl OwnedBlockEncoder {
     /// `ENC1`, format major `u16` and revision `u32` (as in the file header), the writer options
     /// (see `FormatWriterOptions::put_context_bytes`), then the metadata as a `u64` length and
     /// its [`FormatMetadata::to_context_bytes`] bytes.
-    pub fn context_bytes(&self, out: &mut Vec<u8>) {
+    pub fn context_bytes(&self, out: &mut Vec<u8>) -> Result<(), FormatError> {
+        let mut metadata = Vec::new();
+        self.metadata.to_context_bytes(&mut metadata)?;
         out.extend_from_slice(CONTEXT_MAGIC);
         out.extend_from_slice(&self.version.major().to_le_bytes());
         out.extend_from_slice(&self.version.revision().to_le_bytes());
         self.options.put_context_bytes(out);
-        let mut metadata = Vec::new();
-        self.metadata.to_context_bytes(&mut metadata);
         put_len(out, metadata.len());
         out.extend_from_slice(&metadata);
+        Ok(())
     }
 
     /// Rebuilds an encoder from [`Self::context_bytes`]. Malformed input, a version this crate
@@ -148,10 +149,7 @@ impl OwnedBlockEncoder {
         }
         let major = u16::from_le_bytes(input.array()?);
         let revision = input.u32()?;
-        let version = match (major, revision) {
-            (8, 0) => FormatVersion::V8,
-            _ => FormatVersion::Unknown { major, revision },
-        };
+        let version = FormatVersion::from_identity(major, revision);
         let options = FormatWriterOptions::take_context_bytes(&mut input)?;
         let metadata_length = input.len(1)?;
         let metadata = FormatMetadata::from_context_bytes(input.take(metadata_length)?)?;

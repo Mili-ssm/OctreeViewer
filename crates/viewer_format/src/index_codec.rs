@@ -153,11 +153,13 @@ pub(crate) fn write_crs_record<W: Write>(
     crs: &crate::CrsRecord,
 ) -> Result<(), FormatError> {
     let authority = crs.authority().as_bytes();
-    index.u32(authority.len() as u32)?;
+    index.u32(
+        u32::try_from(authority.len()).map_err(|_| FormatError::StringTooLong(authority.len()))?,
+    )?;
     index.write(authority)?;
     index.u32(crs.code())?;
     index.u8(crs.raw_encoding())?;
-    let raw = crs.raw_bytes();
+    let raw = crs.raw_bytes()?;
     index.u32(u32::try_from(raw.len()).map_err(|_| FormatError::StringTooLong(raw.len()))?)?;
     index.write(&raw)
 }

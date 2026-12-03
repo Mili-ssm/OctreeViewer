@@ -85,7 +85,7 @@ fn source_block(
 
 fn context_of(encoder: &OwnedBlockEncoder) -> Vec<u8> {
     let mut bytes = Vec::new();
-    encoder.context_bytes(&mut bytes);
+    encoder.context_bytes(&mut bytes).unwrap();
     bytes
 }
 
