@@ -56,14 +56,8 @@ impl ConversionPlan {
     }
 }
 
-/// The split-pair writer and its block encoder for `options`, built in the order the converter
-/// has always used (writer options, writer, encoder) so error precedence is unchanged.
-pub fn output_writer<W: Write + Seek>(
-    options: ConvertOptions,
-    metadata: &FormatMetadata,
-    geometry: W,
-    attributes: W,
-) -> Result<(FormatWriter<W>, FormatBlockEncoder<'_>), ConvertError> {
+/// The writer options of a conversion: the coordinator and every pool worker build them here.
+pub fn writer_options(options: ConvertOptions) -> Result<FormatWriterOptions, ConvertError> {
     let mut writer_options = FormatWriterOptions::new(
         options.max_quantization_error,
         WRITER_MAX_UNCOMPRESSED_BLOCK_BYTES as u64,
@@ -72,6 +66,18 @@ pub fn output_writer<W: Write + Seek>(
     if let Some(bytes) = options.page_target_bytes {
         writer_options = writer_options.with_page_target_bytes(bytes);
     }
+    Ok(writer_options)
+}
+
+/// The split-pair writer and its block encoder for `options`, built in the order the converter
+/// has always used (writer options, writer, encoder) so error precedence is unchanged.
+pub fn output_writer<W: Write + Seek>(
+    options: ConvertOptions,
+    metadata: &FormatMetadata,
+    geometry: W,
+    attributes: W,
+) -> Result<(FormatWriter<W>, FormatBlockEncoder<'_>), ConvertError> {
+    let writer_options = writer_options(options)?;
     let writer = FormatWriter::new_split_for_version(
         options.format_version(),
         geometry,

@@ -8,6 +8,8 @@
 //! reach the internals, and are `#[doc(hidden)]`.
 
 #[doc(hidden)]
+pub mod block_worker;
+#[doc(hidden)]
 pub mod blocks;
 #[doc(hidden)]
 pub mod crs;
@@ -23,6 +25,7 @@ pub mod limits;
 pub mod options;
 #[doc(hidden)]
 pub mod pipeline;
+pub(crate) mod pool_wire;
 #[doc(hidden)]
 pub mod report;
 #[doc(hidden)]
@@ -32,6 +35,7 @@ pub mod source;
 #[doc(hidden)]
 pub mod spatial;
 
+pub use block_worker::BlockWorker;
 pub use diagnostics::{
     ConversionDiagnostics, DiagnosticWindow, SpatialPhaseDiagnostics, SpatialSpoolDiagnostics,
     ValidationWorkerDiagnostics,
