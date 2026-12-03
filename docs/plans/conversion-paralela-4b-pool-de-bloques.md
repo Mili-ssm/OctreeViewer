@@ -146,11 +146,11 @@ Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución comp
     - `pub fn finish(self) -> Result<SerialOutput<W>, ConvertError>`
   - `convert_serial` conserva firma (`store: &S`) y queda como `plan(…, store, …)` + bucle de `step_inline` + `finish`. El orden interno no cambia: opciones del escritor, escritor, codificador, evento de progreso inicial de la fase de bloques; después la comprobación del número de puntos y `finish_pair`.
 
-- [ ] **Step 1:** en `serial_core.rs`, test `stepping_inline_matches_the_pinned_bytes`: las dos muestras fijadas convertidas con `plan` + `step_inline` + `finish` dan sus SHA; y test `stepping_inline_reports_the_same_progress`: la secuencia de eventos de progreso es igual a la de `convert_serial` antes del cambio (capturarla primero con el código actual y fijarla en el test).
-- [ ] **Step 2:** `cargo test -p viewer_convert --profile fast --offline serial_core` → falla.
-- [ ] **Step 3:** implementar.
-- [ ] **Step 4:** `cargo test -p viewer_convert_core -p viewer_convert --profile fast --offline` → pasa entero, con `pinned_output`, `range_tests` (su almacén `Recording` solo implementa `SpoolStore` y `SpoolAccounting`) y `serial_core`. Commit `refactor(convert): convert_serial runs on the stepped conversion`.
-- [ ] **Step 5:** medir N = 1 en Node con `tools/convert_parity/time-bindings.mjs` sobre Belvedere, 3 rondas: fase de bloques dentro del 3 % de 35,96 s. Fuera del límite → revertir y parar.
+- [x] **Step 1:** en `serial_core.rs`, test `stepping_inline_matches_the_pinned_bytes`: las dos muestras fijadas convertidas con `plan` + `step_inline` + `finish` dan sus SHA; y test `stepping_inline_reports_the_same_progress`: la secuencia de eventos de progreso es igual a la de `convert_serial` antes del cambio (capturarla primero con el código actual y fijarla en el test).
+- [x] **Step 2:** `cargo test -p viewer_convert --profile fast --offline serial_core` → falla.
+- [x] **Step 3:** implementar.
+- [x] **Step 4:** `cargo test -p viewer_convert_core -p viewer_convert --profile fast --offline` → pasa entero, con `pinned_output`, `range_tests` (su almacén `Recording` solo implementa `SpoolStore` y `SpoolAccounting`) y `serial_core`. Commit `refactor(convert): convert_serial runs on the stepped conversion`.
+- [x] **Step 5:** medir N = 1 en Node con `tools/convert_parity/time-bindings.mjs` sobre Belvedere, 3 rondas: fase de bloques dentro del 3 % de 35,96 s. Fuera del límite → revertir y parar. Resultado (03-12-2026): la primera versión daba +6 % (38,6 s): `prepare_planned_block` se integraba en `convert_serial` y el bucle de decodificación compilaba peor; con `#[inline(never)]` la fase queda en 36,25–36,50 s (+0,8 a +1,5 %; rondas emparejadas con `ecb768e`: +1,0 % y −0,9 %; SHA `8518efc0`).
 
 ### Task 7: Pool protocol of the stepped conversion
 
