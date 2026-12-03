@@ -3,7 +3,8 @@ import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { test } from "node:test";
 
-const source = (await readFile(new URL("../converter-worker.js", import.meta.url), "utf8"))
+const blockPool = (await readFile(new URL("../block-pool.mjs", import.meta.url), "utf8")).replace(/^export /gm, "");
+const source = blockPool + "\n" + (await readFile(new URL("../converter-worker.js", import.meta.url), "utf8"))
     .replace(/^import .*\n/gm, "");
 
 async function send(data) {
@@ -13,10 +14,16 @@ async function send(data) {
         static estimate() { throw new Error("stop after dispatch"); }
     }
     vm.runInNewContext(source, {
-        self: { addEventListener(_name, callback) { receive = callback; }, postMessage(message) { messages.push(message); } },
+        self: {
+            addEventListener(_name, callback) { receive = callback; },
+            postMessage(message) { messages.push(message); },
+            location: { href: "http://host/examples/web-host/converter-worker.js" },
+        },
         navigator: {},
+        fetch: async () => ({ clone() { return this; } }),
+        WebAssembly: { compileStreaming: async () => ({}) },
         init: async () => { converted.push(data.engine ?? "default"); },
-        WasmCoreConverter: Converter, performance, DOMException,
+        WasmCoreConverter: Converter, performance, DOMException, URL, AbortController,
     });
     receive({ data });
     for (let i = 0; i < 10; i++) await new Promise(setImmediate);

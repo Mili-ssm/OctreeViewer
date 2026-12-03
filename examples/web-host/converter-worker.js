@@ -1,15 +1,39 @@
 import init, { WasmCoreConverter } from "../../pkg/viewer_wasm.js";
 import { createMemorySyncHandle, createSpoolHost, removeWithRetry } from "./spool-tiers.mjs";
+import { effectiveBlockWorkers, runBlockPool } from "./block-pool.mjs";
+
+// Compiled once and kept: the block workers receive this module instead of compiling their own.
+let wasmModule = null;
+
+async function compileWasm() {
+    const url = new URL("../../pkg/viewer_wasm_bg.wasm", self.location.href);
+    const response = await fetch(url);
+    try {
+        return await WebAssembly.compileStreaming(response.clone());
+    } catch { // streaming unavailable or the server sends the wrong MIME type
+        return WebAssembly.compile(await response.arrayBuffer());
+    }
+}
 
 // One call site: package-local.py swaps it for the embedded-bytes initializer.
 async function initWasm() {
-    await init();
+    wasmModule = await compileWasm();
+    await init({ module_or_path: wasmModule });
+}
+
+// Nested workers are created like this one is loaded: package-local.py swaps it for a Blob worker.
+function spawnBlockWorker() {
+    return new Worker(new URL("./block-worker.js", self.location.href), { type: "module" });
 }
 
 const LEGACY_REMOVED = 'the legacy converter was removed; omit `engine` or use "core"';
 
-// Cancelling is the host's job: it terminates this worker (see converter-api.mjs).
+// The host cancels by terminating this worker (see converter-api.mjs), which takes the pool with it;
+// a `cancel` message aborts the running conversion cleanly instead.
+let activeSession = null;
+
 self.addEventListener("message", ({ data }) => {
+    if (data?.type === "cancel") activeSession?.abort.abort();
     if (data?.type !== "convert") return;
     if (data.engine === "legacy") self.postMessage({ type: "error", message: LEGACY_REMOVED });
     else void convertWithCore(data.file, data.options ?? {});
@@ -38,7 +62,32 @@ function closeAll(handles) {
     }
 }
 
+/** The state a failure must release: handles, the converter, partial files and the block pool. */
+function createSession() {
+    return { handles: [], converter: null, directory: null, names: [], abort: new AbortController() };
+}
+
+/**
+ * The one place that tears a conversion down: stops the pool (aborting is what makes `runBlockPool`
+ * terminate its workers), frees the converter, closes the handles and removes the partial files.
+ * Safe to call twice. `beforeRemoval` runs once the handles are released, so the host can be told
+ * (and may terminate this worker) before the slow removal starts.
+ */
+async function cleanup(session, beforeRemoval = () => {}) {
+    session.abort.abort();
+    try { session.converter?.free(); } catch { /* an untrusted instance may trap again */ }
+    session.converter = null;
+    closeAll(session.handles);
+    session.handles.length = 0;
+    await beforeRemoval();
+    if (session.directory) await removeWithRetry(session.directory, session.names).catch(() => {});
+}
+
 const DEFAULT_RAM_BUDGET = 4 * GB;
+// Mirrors the converter's default `spoolBudgetBytes`.
+const DEFAULT_SPOOL_BUDGET = 2 * 2 ** 30;
+const BLOCK_WORKER_PEAK_BYTES = 256 * 2 ** 20;
+const MIN_WINDOW_BYTES = 64 * 2 ** 20;
 const MAX_RAM_BUDGET = 8 * GB;
 // Firefox without persistent storage stops writing at 10 GiB - 1 MiB (OPFS_QUOTA_2026-10-29).
 const FIREFOX_TEMPORARY_LIMIT = 10 * 2 ** 30 - 2 ** 20;
@@ -50,6 +99,34 @@ function ramBudgetOf(options) {
     if (value === undefined || value === null) return DEFAULT_RAM_BUDGET;
     if (!Number.isFinite(value) || value <= 0) throw new Error("option ramBudget must be a positive number of bytes");
     return Math.min(value, MAX_RAM_BUDGET);
+}
+
+function blockWorkersOf(options) {
+    const value = options?.blockWorkers;
+    if (value === undefined || value === null) return 1;
+    if (!Number.isInteger(value) || value < 1) throw new Error("option blockWorkers must be a whole number of 1 or more");
+    return value;
+}
+
+/** Block workers that fit this browser; fewer than requested posts a warning. */
+function effectiveWorkers(requested, ramBudget, spoolBudget) {
+    const effective = typeof Worker === "undefined" || requested === 1
+        ? 1
+        : effectiveBlockWorkers({
+            requested,
+            hardwareConcurrency: navigator.hardwareConcurrency,
+            ramBudgetBytes: ramBudget,
+            spoolBudgetBytes: spoolBudget,
+            workerPeakBytes: BLOCK_WORKER_PEAK_BYTES,
+        });
+    if (effective < requested) {
+        self.postMessage({
+            type: "warning",
+            message: `Using ${effective} block worker${effective === 1 ? "" : "s"} instead of the ${requested} requested: `
+                + "the cores, the memory budget or nested workers do not allow more.",
+        });
+    }
+    return effective;
 }
 
 async function requestPersistence() {
@@ -108,8 +185,9 @@ async function openOpfsFiles(directory, names, handles, files) {
  */
 async function convertWithCore(file, options) {
     const startedAt = performance.now();
-    const handles = [];
-    let converter = null;
+    const session = createSession();
+    const { handles } = session;
+    activeSession = session;
     let spoolHost = null;
     let directory = null;
     let names = [];
@@ -117,6 +195,7 @@ async function convertWithCore(file, options) {
     try {
         if (!file || !/\.la[sz]$/i.test(file.name)) throw new Error("Choose a .las or .laz file.");
         const ramBudget = ramBudgetOf(options);
+        const requestedWorkers = blockWorkersOf(options);
         await initWasm();
         estimate = WasmCoreConverter.estimate(file, options);
         let root = null;
@@ -145,6 +224,7 @@ async function convertWithCore(file, options) {
             const id = crypto.randomUUID();
             zoneNames = Array.from({ length: estimate.zones }, (_, i) => `conversion-${id}.zone-${i}.partial`);
             names = [`conversion-${id}.oct.partial`, `conversion-${id}.octattrs.partial`, ...zoneNames];
+            Object.assign(session, { directory, names });
             // Announced before the files exist so a cancel can always find what to delete.
             self.postMessage({ type: "partial-files", directory: PARTIAL_DIRECTORY, names });
             await openOpfsFiles(directory, names, handles, files);
@@ -160,12 +240,26 @@ async function convertWithCore(file, options) {
             self.postMessage({ type: "progress", ...progress, sourceName: file.name });
             return true;
         };
-        converter = new WasmCoreConverter(
+        const converter = new WasmCoreConverter(
             file, geometryHandle, attributesHandle, options, onProgress, spoolHost,
         );
-        const summary = converter.convert();
+        session.converter = converter;
+        const spoolBudget = Number(options?.spoolBudgetBytes ?? DEFAULT_SPOOL_BUDGET);
+        const workers = effectiveWorkers(requestedWorkers, ramBudget, spoolBudget);
+        let summary;
+        let workersUsed = 1;
+        if (workers > 1) {
+            // Task 12 measures the real per-worker peak; until then the window is what the budget leaves.
+            const maxBytes = Math.max(MIN_WINDOW_BYTES, ramBudget - spoolBudget - workers * BLOCK_WORKER_PEAK_BYTES);
+            ({ workersUsed } = await runBlockPool({
+                converter, workers, spawn: spawnBlockWorker, wasmModule, maxBytes, signal: session.abort.signal,
+            }));
+            summary = converter.finish();
+        } else {
+            summary = converter.convert();
+        }
         converter.free();
-        converter = null;
+        session.converter = null;
         geometryHandle.flush();
         attributesHandle.flush();
         const outputName = file.name.replace(/\.(las|laz)$/i, ".oct");
@@ -194,15 +288,19 @@ async function convertWithCore(file, options) {
             points: summary.pointCount,
             blocks: summary.blockCount,
             spool: summary.spool,
+            blockWorkers: workersUsed,
             timings: { totalMs: Math.round(performance.now() - startedAt) },
         });
     } catch (error) {
-        try { converter?.free(); } catch { /* an untrusted instance may trap again */ }
-        closeAll(handles);
         const message = error?.name === "QuotaExceededError"
             ? await quotaMessage(estimate)
             : error instanceof Error ? error.message : String(error);
-        self.postMessage({ type: "error", message });
-        if (directory) await removeWithRetry(directory, names).catch(() => {});
+        await cleanup(session, () => {
+            self.postMessage(error?.name === "AbortError"
+                ? { type: "cancelled", message }
+                : { type: "error", message });
+        });
+    } finally {
+        if (activeSession === session) activeSession = null;
     }
 }

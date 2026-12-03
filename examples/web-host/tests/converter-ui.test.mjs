@@ -9,10 +9,10 @@ test("defaults are the CLI defaults and map to core options", () => {
     const { errors, options } = validateConverterOptions(OPTION_DEFAULTS);
     assert.deepEqual(errors, {});
     assert.deepEqual(options, {
-        maxError: 0.01, maxMemoryMiB: 512, ramBudget: 4e9,
+        maxError: 0.01, maxMemoryMiB: 512, ramBudget: 4e9, blockWorkers: 1,
     });
     assert.deepEqual(validateConverterOptions().options, options);
-    assert.deepEqual(Object.keys(OPTION_DEFAULTS), ["maxError", "plannerBudgetMiB", "ramBudgetGB"]);
+    assert.deepEqual(Object.keys(OPTION_DEFAULTS), ["maxError", "plannerBudgetMiB", "ramBudgetGB", "blockWorkers"]);
 });
 
 test("the options V8 fixes are refused with a message that names them", () => {
@@ -31,6 +31,7 @@ test("out of range, fractional and empty values are rejected per field", () => {
         ["maxError", ["-1", "", "x", "Infinity"]],
         ["plannerBudgetMiB", ["0", "4097", "2.5"]],
         ["ramBudgetGB", ["0", "9", "1.5", ""]],
+        ["blockWorkers", ["0", "17", "1.5", "", "x"]],
     ];
     for (const [field, values] of cases) {
         for (const value of values) {
@@ -42,11 +43,13 @@ test("out of range, fractional and empty values are rejected per field", () => {
 
 test("boundaries are accepted and RAM budget is converted to bytes", () => {
     const { errors, options } = validateConverterOptions({
-        maxError: "0", plannerBudgetMiB: "4096", ramBudgetGB: "8",
+        maxError: "0", plannerBudgetMiB: "4096", ramBudgetGB: "8", blockWorkers: "16",
     });
     assert.deepEqual(errors, {});
     assert.equal(options.ramBudget, 8e9);
     assert.equal(options.maxError, 0);
+    assert.equal(options.blockWorkers, 16);
+    assert.equal(validateConverterOptions({ blockWorkers: "2" }).options.blockWorkers, 2);
 });
 
 test("progress shows stage and percentage", () => {

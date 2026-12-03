@@ -370,12 +370,13 @@ converter.dispose();
 
 | Item | Behaviour |
 | --- | --- |
-| Options | `converterOptions` (creation) or `convert(file, { options })` (per call): `maxError`, `maxMemoryMiB`, `spatialWorkers`, `ramBudget` (bytes, default 4 GB, capped at 8 GB; only used without OPFS). V8 is the only format and fixes the format, row order, points per block (64000) and spatial divisions (2): `formatVersion`, `rowOrder`, `pointsPerBlock` and `spatialDivisions` are refused with `option NAME was removed: V8 is the only format and fixes it` |
+| Options | `converterOptions` (creation) or `convert(file, { options })` (per call): `maxError`, `maxMemoryMiB`, `spatialWorkers`, `ramBudget` (bytes, default 4 GB, capped at 8 GB; also bounds how many block workers fit), `blockWorkers` (whole number of 1 or more, default 1: the conversion is one call; above 1 a pool of nested block workers prepares blocks while the converter worker writes them in plan order, so the output is byte-identical; the count actually used is limited by `navigator.hardwareConcurrency - 1`, the RAM left after the spools and nested-worker support). V8 is the only format and fixes the format, row order, points per block (64000) and spatial divisions (2): `formatVersion`, `rowOrder`, `pointsPerBlock` and `spatialDivisions` are refused with `option NAME was removed: V8 is the only format and fixes it` |
 | `ready` | Promise that settles once stale partial files are deleted; `convert()` waits for it on its own, so awaiting it is optional |
 | Events | `on("progress" \| "status" \| "warning" \| "complete" \| "cancelled" \| "error", callback)` returns an unsubscribe function |
-| `warning` | Emitted when OPFS is unavailable (Chrome `file://`): the conversion runs RAM-only and is limited by `ramBudget`; serve the page over `http://localhost` for large files |
+| `warning` | Emitted when OPFS is unavailable (Chrome `file://`): the conversion runs RAM-only and is limited by `ramBudget`; serve the page over `http://localhost` for large files; also emitted when fewer block workers than `blockWorkers` can be used (it names both counts) |
 | Quota | Firefox without persistent storage stops at about 10 GiB, so a conversion that cannot fit is rejected up front; the worker asks for `persist()` first. Other browsers are not pre-checked (Chrome allows more than it reports); a `QuotaExceededError` becomes a "Not enough browser storage" error |
 | `cancel()` | Terminates the worker, deletes its partial files and rejects with an `AbortError`; the next `convert()` respawns the worker |
+| `complete` message | Carries `blockWorkers`, the number of block workers used (1 for the single-call conversion) |
 | `result.spool` | Spool statistics (spilled bytes, peak pages) when the engine reports them |
 | `engine` | **Deprecated.** `"core"` is accepted and does nothing; omitting it uses the core converter. `"legacy"` fails with ``the legacy converter was removed; omit `engine` or use "core"`` |
 
