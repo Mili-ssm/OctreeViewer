@@ -191,10 +191,10 @@ Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución comp
   - Todo `Uint8Array` devuelto es una **copia propia** (`Vec<u8>`), nunca una vista de la memoria wasm: una vista no se puede transferir.
   - La época llega por la opción `epoch` del constructor (por defecto 0).
 
-- [ ] **Step 1:** en `run-bindings.mjs`, caso `stepped pool in one thread`: tras la conversión normal de cada caso, repetirla con `plan()`, dos `WasmBlockWorker` creados desde `workerContext()` en el mismo hilo y resultados entregados cuando `cursor()` los pide; comparar los SHA con los nativos igual que las líneas existentes (`if (oct !== native.oct) problems.push("oct differs")`).
-- [ ] **Step 2:** ejecutar el paso `convert parity bindings` de `scripts/check.sh` (copiar su orden) → falla por método ausente.
-- [ ] **Step 3:** implementar. El estado entre llamadas vive en un `Option<SteppedConversion<HybridSpoolStore<JsRamTier, JsPageTier>, OpfsWriter>>`; un método llamado en el estado equivocado devuelve un error de JS.
-- [ ] **Step 4:** repetir → pasa; `cargo clippy -p viewer_wasm --target wasm32-unknown-unknown --offline` limpio. Commit `feat(wasm): stepped converter and block worker bindings`.
+- [x] **Step 1:** en `run-bindings.mjs`, caso `stepped pool in one thread`: tras la conversión normal de cada caso, repetirla con `plan()`, dos `WasmBlockWorker` creados desde `workerContext()` en el mismo hilo y resultados entregados cuando `cursor()` los pide; comparar los SHA con los nativos igual que las líneas existentes (`if (oct !== native.oct) problems.push("oct differs")`).
+- [x] **Step 2:** ejecutar el paso `convert parity bindings` de `scripts/check.sh` (copiar su orden) → falla por método ausente.
+- [x] **Step 3:** implementar. El estado entre llamadas vive en un `Option<SteppedConversion<HybridSpoolStore<JsRamTier, JsPageTier>, OpfsWriter>>`; un método llamado en el estado equivocado devuelve un error de JS.
+- [x] **Step 4:** repetir → pasa; `cargo clippy -p viewer_wasm --target wasm32-unknown-unknown --offline` limpio. Commit `feat(wasm): stepped converter and block worker bindings`.
 
 ### Task 9: Pool logic for the host
 
