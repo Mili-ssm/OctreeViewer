@@ -66,11 +66,11 @@ Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución comp
 - Produces: `impl PreparedPointBlock { pub fn to_bytes(&self, out: &mut Vec<u8>); pub fn from_bytes(bytes: &[u8]) -> Result<Self, FormatError>; }`. Formato interno con cabecera de 4 bytes `PBK1`.
 - `from_bytes` rechaza, además de lo truncado o sobrante: una tabla de cargas que no sea contigua, que no empiece en el desplazamiento 0 o que no termine en `bytes.len()`. `write_prepared_block` indexa con esos valores sin comprobarlos (`writer.rs`, `bytes[split_at..]` y `payload.offset - split_at`).
 
-- [ ] **Step 1:** test `a_prepared_block_written_from_bytes_gives_the_same_file`: escribir una nube sintética pequeña dos veces con `FormatWriter` sobre `Cursor<Vec<u8>>`, una con `write_prepared_block(prepared)` y otra con `write_prepared_block(PreparedPointBlock::from_bytes(&bytes)?)`; `assert_eq!` de la pareja de salidas completa. Cubrir un bloque LOD y uno de hoja, con columnas constantes, de diccionario y derivadas.
-- [ ] **Step 2:** test `malformed_prepared_bytes_are_an_error`: vacío, cabecera `PBK0`, truncado en cada campo, un byte de más, tabla de cargas con hueco, con solape, con primer desplazamiento distinto de 0 y con final distinto de la longitud; cada caso `is_err()`.
-- [ ] **Step 3:** `cargo test -p viewer_format --profile fast --offline prepared_bytes` → falla por símbolo ausente.
-- [ ] **Step 4:** implementar. `quantization_error` y los rangos con `to_bits`; longitudes como `u64` LE comprobadas contra los bytes restantes antes de reservar.
-- [ ] **Step 5:** repetir → pasa. Commit `feat(format): prepared blocks round-trip through bytes`.
+- [x] **Step 1:** test `a_prepared_block_written_from_bytes_gives_the_same_file`: escribir una nube sintética pequeña dos veces con `FormatWriter` sobre `Cursor<Vec<u8>>`, una con `write_prepared_block(prepared)` y otra con `write_prepared_block(PreparedPointBlock::from_bytes(&bytes)?)`; `assert_eq!` de la pareja de salidas completa. Cubrir un bloque LOD y uno de hoja, con columnas constantes, de diccionario y derivadas.
+- [x] **Step 2:** test `malformed_prepared_bytes_are_an_error`: vacío, cabecera `PBK0`, truncado en cada campo, un byte de más, tabla de cargas con hueco, con solape, con primer desplazamiento distinto de 0 y con final distinto de la longitud; cada caso `is_err()`.
+- [x] **Step 3:** `cargo test -p viewer_format --profile fast --offline prepared_bytes` → falla por símbolo ausente.
+- [x] **Step 4:** implementar. `quantization_error` y los rangos con `to_bits`; longitudes como `u64` LE comprobadas contra los bytes restantes antes de reservar.
+- [x] **Step 5:** repetir → pasa. Commit `feat(format): prepared blocks round-trip through bytes`.
 
 ### Task 3: Format metadata to bytes and back
 
@@ -83,11 +83,11 @@ Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución comp
 - Lleva la lista completa de nodos (la caja de un bloque se resuelve sobre todos ellos), el esquema de atributos, el origen, el marco global, CRS, bytes extra y reglas de columnas. El índice paginado del fichero no sirve: necesita los desplazamientos de los bloques. Se reutilizan de `index_codec.rs` las piezas de CRS, tipo de atributo y cadenas.
 - Los nodos se emiten **en preorden por `child_ids`**: el vector de hijos conserva el orden de entrada y de él depende la igualdad. El marco se reconstruye con `GlobalFrame::new` y `with_global_frame`.
 
-- [ ] **Step 1:** test `the_bytes_rebuild_an_equal_metadata`: `assert_eq!(FormatMetadata::from_context_bytes(&bytes)?, original)` sobre cuatro datasets: solo posiciones; RGB e intensidad con bloques LOD; con bytes extra; con CRS no local (cambia la base de la retícula del marco global).
-- [ ] **Step 2:** test `malformed_metadata_bytes_are_an_error` (truncado en cada sección, cabecera distinta, bytes sobrantes, un hijo que apunta a un nodo inexistente, un número de nodos mayor que los bytes restantes).
-- [ ] **Step 3:** `cargo test -p viewer_format --profile fast --offline metadata_bytes` → falla.
-- [ ] **Step 4:** implementar. Si el fichero pasa de unas 600 líneas → parar (criterio de parada).
-- [ ] **Step 5:** repetir → pasa. Commit `feat(format): format metadata round-trips through bytes`.
+- [x] **Step 1:** test `the_bytes_rebuild_an_equal_metadata`: `assert_eq!(FormatMetadata::from_context_bytes(&bytes)?, original)` sobre cuatro datasets: solo posiciones; RGB e intensidad con bloques LOD; con bytes extra; con CRS no local (cambia la base de la retícula del marco global).
+- [x] **Step 2:** test `malformed_metadata_bytes_are_an_error` (truncado en cada sección, cabecera distinta, bytes sobrantes, un hijo que apunta a un nodo inexistente, un número de nodos mayor que los bytes restantes).
+- [x] **Step 3:** `cargo test -p viewer_format --profile fast --offline metadata_bytes` → falla.
+- [x] **Step 4:** implementar. Si el fichero pasa de unas 600 líneas → parar (criterio de parada).
+- [x] **Step 5:** repetir → pasa. Commit `feat(format): format metadata round-trips through bytes`.
 
 ### Task 4: Block encoder that owns its metadata
 
