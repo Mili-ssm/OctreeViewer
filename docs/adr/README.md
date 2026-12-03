@@ -66,3 +66,4 @@ MADR corto: una decisión por registro. Una decisión aceptada no se edita: se s
 | [0060](0060-v8-solo-lz4.md) | La V8 comprime solo con LZ4: sin zstd en `.octattrs` tras medir v8.2-pre (cierra D3 de 0058) | Aceptada |
 | [0061](0061-ept-y-checkpoints-se-retiran-con-la-v8.md) | La entrada EPT y los checkpoints se retiran al congelar la V8 y se aplazan; RF-26 no aplica hasta entonces (precisa 0047) | Aceptada |
 | [0062](0062-el-preflight-las-vive-en-el-nucleo-de-conversion.md) | El preflight LAS vive en el núcleo de conversión, no en `viewer_core` (precisa 0012) | Aceptada |
+| [0063](0063-el-conversor-web-se-conduce-por-pasos.md) | El conversor web se conduce por pasos: el coordinador pide trabajo y recibe resultados (precisa 0015 y 0017) | Propuesta |
