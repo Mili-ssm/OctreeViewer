@@ -238,10 +238,10 @@ Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución comp
   - La limpieza de handles y parciales pasa a una función `cleanup` compartida que también termina el pool, para que el arnés de la tarea 11 ejecute ese mismo código.
   - `package-local.py`: `block-pool.mjs` se incrusta en el worker del conversor y el worker de bloques se crea desde un `Blob` con sus bytes incrustados; el paquete `file://` sigue funcionando con `blockWorkers` 1 y con 2.
 
-- [ ] **Step 1:** tests en `tests/converter-worker-core.test.mjs`: `block_workers_one_keeps_the_single_call`, `block_workers_two_plans_runs_the_pool_and_finishes`, `a_pool_failure_closes_handles_and_removes_partials`.
-- [ ] **Step 2:** `node --test examples/web-host/tests/*.test.mjs` → fallan los nuevos; implementar; repetir → pasa entero. Ejecutar los tests de Python del web host que cubren `package-local.py` (los que `scripts/check.sh` llama «python web-host tests») → pasan.
-- [ ] **Step 3:** navegador, con Playwright en Chrome: convertir la muestra del repositorio con `blockWorkers` 1 y 2 desde `http.server` y desde el paquete `file://`; los cuatro SHA-256 de salida son iguales. Cancelar a mitad con 2: no quedan ficheros `.partial` en OPFS. Guardar el script como sonda en `tests/browser/` y anotarla en `PROBES.md`.
-- [ ] **Step 4:** commit `feat(web-host): block worker pool behind the blockWorkers option`.
+- [x] **Step 1:** tests en `tests/converter-worker-core.test.mjs`: `block_workers_one_keeps_the_single_call`, `block_workers_two_plans_runs_the_pool_and_finishes`, `a_pool_failure_closes_handles_and_removes_partials`.
+- [x] **Step 2:** `node --test examples/web-host/tests/*.test.mjs` → fallan los nuevos; implementar; repetir → pasa entero. Ejecutar los tests de Python del web host que cubren `package-local.py` (los que `scripts/check.sh` llama «python web-host tests») → pasan.
+- [x] **Step 3:** navegador, con Playwright en Chrome: convertir la muestra del repositorio con `blockWorkers` 1 y 2 desde `http.server` y desde el paquete `file://`; los cuatro SHA-256 de salida son iguales. Cancelar a mitad con 2: no quedan ficheros `.partial` en OPFS. Guardar el script como sonda en `tests/browser/` y anotarla en `PROBES.md`.
+- [x] **Step 4:** commit `feat(web-host): block worker pool behind the blockWorkers option`.
 
 ### Task 11: Pool parity harness in check.sh
 
