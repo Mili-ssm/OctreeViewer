@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -132,8 +133,11 @@ export { initSync, __wbg_init as default };
         glue = next((p for p in (real_root / "pkg", real_root / "target" / "convert_parity" / "pkg")
                      if (p / "viewer_wasm.js").is_file()), None)
         if glue is None:
-            # scripts/check.sh does not build pkg/ (only target/convert_parity/pkg, unless CHECK_WASM_BINDINGS=0).
-            self.skipTest("no wasm-bindgen glue: run scripts/build-wasm-bindings.sh")
+            # scripts/check.sh builds target/convert_parity/pkg before this step; a missing resource
+            # fails unless the explicit exclusion that skips that build is set.
+            if os.environ.get("CHECK_WASM_BINDINGS") == "0":
+                self.skipTest("no wasm-bindgen glue and CHECK_WASM_BINDINGS=0")
+            self.fail("no wasm-bindgen glue: run scripts/build-wasm-bindings.sh or set CHECK_WASM_BINDINGS=0")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             shutil.copytree(glue, root / "pkg")
