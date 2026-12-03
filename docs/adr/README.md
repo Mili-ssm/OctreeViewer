@@ -18,9 +18,9 @@ MADR corto: una decisión por registro. Una decisión aceptada no se edita: se s
 | [0012](0012-validacion-previa-de-cabeceras-las-laz.md) | Validar cabeceras LAS/LAZ antes de que las crates las parseen | Aceptada (ubicación precisada por [0062](0062-el-preflight-las-vive-en-el-nucleo-de-conversion.md)) |
 | [0013](0013-modulos-experimentales-tras-feature-experimental.md) | Los módulos experimentales van tras la feature `experimental` | Aceptada |
 | [0014](0014-nucleo-de-conversion-sin-io.md) | Núcleo de conversión sin I/O compartido por CLI y navegador | Aceptada |
-| [0015](0015-pool-de-workers-sin-memoria-compartida.md) | Paralelismo de conversión web por pool de workers sin memoria compartida | Aceptada (enmendada por [0024](0024-hilos-wasm-opcionales-con-coop-coep.md)) |
+| [0015](0015-pool-de-workers-sin-memoria-compartida.md) | Paralelismo de conversión web por pool de workers sin memoria compartida | Aceptada (enmendada por [0024](0024-hilos-wasm-opcionales-con-coop-coep.md); precisada por [0063](0063-el-conversor-web-se-conduce-por-pasos.md)) |
 | [0016](0016-norma-portatil-en-el-error-de-cuantizacion.md) | Norma portátil en el error de cuantización (sin libm en la salida) | Aceptada |
-| [0017](0017-zonas-opfs-paginadas-para-spools-web.md) | Los spools del conversor web van en segmentos de JS y zonas OPFS paginadas | Aceptada |
+| [0017](0017-zonas-opfs-paginadas-para-spools-web.md) | Los spools del conversor web van en segmentos de JS y zonas OPFS paginadas | Aceptada (precisada por [0063](0063-el-conversor-web-se-conduce-por-pasos.md)) |
 | [0018](0018-worker-de-construccion-por-defecto.md) | El worker de construcción se activa por defecto | Aceptada |
 | [0019](0019-cubos-por-nodo-residentes-en-gpu.md) | Cubos 3D por nodo, independientes de la vista y residentes en GPU (R3) | Aceptada |
 | [0020](0020-piramide-lod-densa.md) | La pirámide LOD es densa: un nivel por cada ×2 de densidad (R4) | Aceptada |
@@ -66,4 +66,4 @@ MADR corto: una decisión por registro. Una decisión aceptada no se edita: se s
 | [0060](0060-v8-solo-lz4.md) | La V8 comprime solo con LZ4: sin zstd en `.octattrs` tras medir v8.2-pre (cierra D3 de 0058) | Aceptada |
 | [0061](0061-ept-y-checkpoints-se-retiran-con-la-v8.md) | La entrada EPT y los checkpoints se retiran al congelar la V8 y se aplazan; RF-26 no aplica hasta entonces (precisa 0047) | Aceptada |
 | [0062](0062-el-preflight-las-vive-en-el-nucleo-de-conversion.md) | El preflight LAS vive en el núcleo de conversión, no en `viewer_core` (precisa 0012) | Aceptada |
-| [0063](0063-el-conversor-web-se-conduce-por-pasos.md) | El conversor web se conduce por pasos: el coordinador pide trabajo y recibe resultados (precisa 0015 y 0017) | Propuesta |
+| [0063](0063-el-conversor-web-se-conduce-por-pasos.md) | El conversor web se conduce por pasos: el coordinador pide trabajo y recibe resultados (precisa 0015 y 0017) | Aceptada |

@@ -4,7 +4,7 @@ Estado: aprobado · 21-11-2026 · aprobado por el propietario; petición del pro
 debería poder ejecutar en paralelo», 21-11-2026), que deja sin efecto la condición del plan anterior «M4/M5 solo si M6
 supera 60 min»; pre-mortem hecho (enmiendas A1–A9 incorporadas)
 
-Avance (28-11-2026): tareas 0, 1 y 2 hechas en el CLI y tarea 3 hecha en el navegador (resultados en sus casillas); siguiente: tarea 4.
+Avance (03-12-2026): tareas 0, 1 y 2 hechas en el CLI, tarea 3 hecha en el navegador y 4a hecha (resultados en sus casillas); siguiente: 4b, que empieza por las medidas previas al pool que fija el ADR 0063 («Revisar si»).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -124,7 +124,7 @@ y [0024](../adr/0024-hilos-wasm-opcionales-con-coop-coep.md).
 
 ### Task 4: Browser worker pool
 
-- [ ] **4a, ADR del conductor por pasos:** el coordinador pide «siguiente trabajo» y recibe «resultado» (sin esperar
+- [x] **4a, ADR del conductor por pasos** ([ADR 0063](../adr/0063-el-conversor-web-se-conduce-por-pasos.md), aceptado el 03-12-2026)**:** el coordinador pide «siguiente trabajo» y recibe «resultado» (sin esperar
   dentro de una llamada wasm); sirve los spools en trozos acotados; es dueño de ids, *commit* y escritor. Precisa los
   ADR 0015 y 0017 (nuevo ADR si cambia alguna decisión) y registra que el propietario dejó sin efecto la condición de
   M6 > 60 min.

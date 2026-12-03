@@ -1,6 +1,6 @@
 # 0015 Paralelismo de conversión web por pool de workers sin memoria compartida
 
-Estado: Aceptada · enmendada por [0024](0024-hilos-wasm-opcionales-con-coop-coep.md) · Fecha: 29-10-2026
+Estado: Aceptada · enmendada por [0024](0024-hilos-wasm-opcionales-con-coop-coep.md) · precisada por [0063](0063-el-conversor-web-se-conduce-por-pasos.md) (el coordinador es dueño de ids, *commit*, spools y pool; la condición de M6 queda sin efecto) · Fecha: 29-10-2026
 
 ## Contexto
 El visor se sirve con `python3 -m http.server` y como paquete `file://` con workers `blob:`

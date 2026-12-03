@@ -1,6 +1,6 @@
 # 0063 El conversor web se conduce por pasos: el coordinador pide trabajo y recibe resultados
 
-Estado: Propuesta · Fecha: 03-12-2026 · Decide: propietario · Precisa el [ADR 0015](0015-pool-de-workers-sin-memoria-compartida.md) (quién es dueño de qué en el pool) y el [ADR 0017](0017-zonas-opfs-paginadas-para-spools-web.md) (sus zonas no cambian)
+Estado: Aceptada · Fecha: 03-12-2026 · Decide: propietario (aprobada el 03-12-2026, con la tarea 4b a continuación como dice el plan) · Precisa el [ADR 0015](0015-pool-de-workers-sin-memoria-compartida.md) (quién es dueño de qué en el pool) y el [ADR 0017](0017-zonas-opfs-paginadas-para-spools-web.md) (sus zonas no cambian)
 
 ## Contexto
 - El navegador convierte hoy en **una llamada wasm síncrona** (`WasmCoreConverter::convert` → `convert_serial`, `crates/viewer_wasm/src/core_convert.rs`). Dentro de una llamada no se puede esperar a otro worker: sin `SharedArrayBuffer` no hay `Atomics.wait`, y GitHub Pages no envía COOP/COEP ([ADR 0024](0024-hilos-wasm-opcionales-con-coop-coep.md)).
