@@ -73,8 +73,26 @@ class FakeConverter {
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
 
-function start({ total = 4, workers = 2, ...options } = {}) {
+// Counts the timers set and not yet fired or cleared, until `restore()`.
+function trackTimers() {
+    const realSet = globalThis.setTimeout;
+    const realClear = globalThis.clearTimeout;
+    const active = new Set();
+    globalThis.setTimeout = (callback, ...rest) => {
+        const timer = realSet(() => { active.delete(timer); callback(); }, ...rest);
+        active.add(timer);
+        return timer;
+    };
+    globalThis.clearTimeout = (timer) => { active.delete(timer); realClear(timer); };
+    return {
+        pending: () => active.size,
+        restore: () => { globalThis.setTimeout = realSet; globalThis.clearTimeout = realClear; },
+    };
+}
+
+function start({ total = 4, workers = 2, configure, ...options } = {}) {
     const converter = new FakeConverter(total);
+    configure?.(converter);
     const spawned = [];
     const promise = runBlockPool({
         converter,
@@ -149,10 +167,98 @@ test("a_worker_crash_fails_each_of_its_jobs_and_the_lowest_wins", async () => {
     const { converter, spawned, promise } = start({ total: 4, workers: 2 });
     spawned.forEach((worker) => worker.ready());
     await settled();
-    spawned[0].answer(spawned[0].jobs()[0]);
+    const [zero, two] = spawned[0].jobs(); // worker 1 holds jobs 1 and 3
+    spawned[0].answer(zero);
+    spawned[0].answer(two);
     spawned[1].dispatch("error", { message: "worker died" });
     await assert.rejects(promise, { message: "worker died" });
     assert.ok(converter.log.includes("fail 1"));
+    assert.equal(converter.log.filter((entry) => entry.startsWith("fail")).length, 1);
+    // Jobs 1 and 3 both count as failed: even their late results are not applied.
+    spawned[1].jobs().forEach((job) => spawned[1].answer(job));
+    assert.deepEqual(converter.applied(), [0]);
+    assert.ok(spawned.every((worker) => worker.terminateCount === 1));
+});
+
+test("a_late_result_after_a_failure_is_ignored", async () => {
+    const { converter, spawned, promise } = start({ total: 2, workers: 2 });
+    spawned.forEach((worker) => worker.ready());
+    await settled();
+    const [zero, one] = [spawned[0].jobs()[0], spawned[1].jobs()[0]];
+    spawned[0].fail(zero);
+    await assert.rejects(promise, { message: "boom" });
+    spawned[0].answer(zero);
+    spawned[1].answer(one);
+    await settled();
+    assert.deepEqual(converter.applied(), []);
+});
+
+test("a_throwing_apply_result_terminates_all_and_rejects_with_its_error", async () => {
+    const { converter, spawned, promise } = start({
+        total: 2,
+        workers: 2,
+        configure: (converter) => { converter.applyResult = () => { throw new Error("apply broke"); }; },
+    });
+    spawned.forEach((worker) => worker.ready());
+    await settled();
+    spawned[0].answer(spawned[0].jobs()[0]);
+    await assert.rejects(promise, { message: "apply broke" });
+    assert.equal(converter.dead, false);
+    assert.ok(spawned.every((worker) => worker.terminateCount === 1));
+});
+
+test("a_throwing_fail_keeps_the_job_error", async () => {
+    const { spawned, promise } = start({
+        total: 1,
+        workers: 1,
+        configure: (converter) => { converter.fail = () => { throw new Error("fail broke"); }; },
+    });
+    spawned[0].ready();
+    await settled();
+    spawned[0].fail(spawned[0].jobs()[0], "job error");
+    await assert.rejects(promise, { message: "job error" });
+    assert.equal(spawned[0].terminateCount, 1);
+});
+
+test("no_timer_is_left_after_the_pool_settles", async () => {
+    const timers = trackTimers();
+    try {
+        const ok = start({ total: 2, workers: 1 });
+        ok.spawned[0].ready();
+        await settled();
+        ok.spawned[0].jobs().forEach((job) => ok.spawned[0].answer(job));
+        await ok.promise;
+        assert.equal(timers.pending(), 0, "after success");
+
+        const failed = start({ total: 2, workers: 1 });
+        failed.spawned[0].ready();
+        await settled();
+        failed.spawned[0].fail(failed.spawned[0].jobs()[0]);
+        await assert.rejects(failed.promise, { message: "boom" });
+        assert.equal(timers.pending(), 0, "after failure");
+
+        const controller = new AbortController();
+        const aborted = start({ total: 2, workers: 1, signal: controller.signal });
+        aborted.spawned[0].ready();
+        await settled();
+        controller.abort();
+        await assert.rejects(aborted.promise, { name: "AbortError" });
+        assert.equal(timers.pending(), 0, "after abort");
+    } finally {
+        timers.restore();
+    }
+});
+
+test("every_worker_dying_with_nothing_in_flight_falls_back_inline", async () => {
+    const { converter, spawned, promise } = start({ total: 3, workers: 2 });
+    // Both become ready and then crash before any job is handed out.
+    for (const worker of spawned) {
+        worker.ready();
+        worker.dispatch("error", { message: "died" });
+    }
+    assert.deepEqual(await promise, { workersUsed: 2 });
+    assert.equal(converter.log.filter((entry) => entry === "stepInline").length, 4);
+    assert.ok(!converter.log.some((entry) => entry.startsWith("nextJob")));
     assert.ok(spawned.every((worker) => worker.terminateCount === 1));
 });
 
@@ -181,9 +287,11 @@ test("a_stale_result_from_another_epoch_is_ignored", async () => {
 });
 
 test("a_worker_that_never_becomes_ready_is_dropped_and_the_rest_run", async () => {
-    const { converter, spawned, promise } = start({ total: 2, workers: 2, jobTimeoutMs: 30 });
+    // The ready timeout also bounds each job from its dispatch, so answer right after the drop.
+    const { converter, spawned, promise } = start({ total: 2, workers: 2, jobTimeoutMs: 150 });
     spawned[0].ready();
-    await new Promise((resolve) => setTimeout(resolve, 60));
+    for (const deadline = Date.now() + 5000; spawned[1].terminateCount === 0 && Date.now() < deadline;) await settled();
+    await settled();
     assert.equal(spawned[1].terminateCount, 1);
     assert.ok(converter.log.includes("nextJob 2 1000"));
     const jobs = spawned[0].jobs();

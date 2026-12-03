@@ -25,6 +25,8 @@ function abortError() {
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+// Nested timers clamp to ~4 ms, so the inline fallback yields by elapsed time, not per block.
+const INLINE_YIELD_MS = 50;
 
 /**
  * Converts with `workers` block workers; resolves `{ workersUsed }` once `nextJob` says "done".
@@ -41,6 +43,7 @@ export async function runBlockPool({ converter, workers, spawn, wasmModule, maxB
     const pool = [];
     const timers = new Set();
     let finished = false;
+    let peakReady = 0; // workers that became ready, even if some died later
 
     const terminateAll = () => {
         finished = true;
@@ -101,15 +104,20 @@ export async function runBlockPool({ converter, workers, spawn, wasmModule, maxB
         signal?.removeEventListener("abort", onAbort);
         if (outcome !== "started") throw abortError();
         for (const entry of pool) if (!entry.ready && !entry.dead) entry.dead = true;
+        peakReady = pool.filter((entry) => entry.ready).length;
         for (const entry of pool) if (entry.dead) terminate(entry);
-        return pool.filter((entry) => entry.ready);
+        return pool.filter((entry) => entry.ready && !entry.dead);
     }
 
     async function runInline() {
+        let lastYield = performance.now();
         for (;;) {
             if (signal?.aborted) throw abortError();
-            if (converter.stepInline() === "done") return { workersUsed: 1 };
-            await tick();
+            if (converter.stepInline() === "done") return { workersUsed: Math.max(1, peakReady) };
+            if (performance.now() - lastYield >= INLINE_YIELD_MS) {
+                await tick();
+                lastYield = performance.now();
+            }
         }
     }
 
@@ -124,8 +132,12 @@ export async function runBlockPool({ converter, workers, spawn, wasmModule, maxB
                 terminateAll();
                 action();
             };
+            // The job's error is the one to report: a failing `fail` must not replace it.
+            const failJob = (cursorEpoch, index) => {
+                try { converter.fail(cursorEpoch, index); } catch { /* keep the caller's error */ }
+            };
             const failWith = (index, error) => {
-                converter.fail(epoch, index);
+                failJob(epoch, index);
                 settle(() => reject(error));
             };
             const lowestError = () => Math.min(...errors.keys());
@@ -152,20 +164,23 @@ export async function runBlockPool({ converter, workers, spawn, wasmModule, maxB
                     if (errors.size > 0) {
                         const index = lowestError();
                         const cursor = converter.cursor();
+                        // On abort the lowest KNOWN error is declared at once, even with earlier jobs
+                        // unresolved: cancelling means we stop waiting for them.
                         if (signal?.aborted || cursor?.index === index) failWith(index, errors.get(index));
                         return;
                     }
                     if (signal?.aborted) {
                         const cursor = converter.cursor();
-                        if (cursor) converter.fail(cursor.epoch, cursor.index);
+                        if (cursor) failJob(cursor.epoch, cursor.index);
                         settle(() => reject(abortError()));
                         return;
                     }
                     for (;;) {
                         const entries = alive();
-                        if (entries.length === 0) return settle(() => reject(new Error("every block worker crashed")));
+                        // No worker left and no error pending: nothing is in flight, so finish inline.
+                        if (entries.length === 0) return settle(() => resolve(runInline()));
                         const step = converter.nextJob(2 * entries.length, maxBytes);
-                        if (step.kind === "done") return settle(() => resolve({ workersUsed: live.length }));
+                        if (step.kind === "done") return settle(() => resolve({ workersUsed: peakReady }));
                         if (step.kind === "wait") return;
                         epoch ??= step.epoch;
                         dispatch(entries, step);
