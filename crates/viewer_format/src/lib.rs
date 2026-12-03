@@ -20,6 +20,7 @@ mod index_codec;
 mod layout;
 mod lazy_pages;
 mod metadata;
+mod metadata_bytes;
 mod occupancy_codec;
 mod page_codec;
 mod paged_index;

@@ -21,7 +21,7 @@ const PAYLOAD_ENTRY_BYTES: usize = 8 + 8 + 8 + 1 + 4 + 1 + 8;
 /// Smallest encoded size of one range: index plus two empty value sets.
 const MIN_RANGE_BYTES: usize = 4 + 2 * (1 + 8);
 
-fn malformed(reason: &'static str) -> FormatError {
+pub(crate) fn malformed(reason: &'static str) -> FormatError {
     FormatError::MalformedBlock(reason)
 }
 
@@ -152,13 +152,13 @@ fn ensure_payloads_tile(
     Ok(())
 }
 
-fn put_len(out: &mut Vec<u8>, length: usize) {
+pub(crate) fn put_len(out: &mut Vec<u8>, length: usize) {
     out.extend_from_slice(&(length as u64).to_le_bytes());
 }
 
 macro_rules! values_codec {
     ($($tag:literal $variant:ident $ty:ty, $put:expr, $get:expr;)*) => {
-        fn put_values(out: &mut Vec<u8>, values: &AttributeValues) {
+        pub(crate) fn put_values(out: &mut Vec<u8>, values: &AttributeValues) {
             match values {
                 $(AttributeValues::$variant(items) => {
                     out.push($tag);
@@ -171,7 +171,7 @@ macro_rules! values_codec {
         }
 
         impl Input<'_> {
-            fn values(&mut self) -> Result<AttributeValues, FormatError> {
+            pub(crate) fn values(&mut self) -> Result<AttributeValues, FormatError> {
                 match self.u8()? {
                     $($tag => {
                         let count = self.len(std::mem::size_of::<$ty>())?;
@@ -202,43 +202,47 @@ values_codec! {
 }
 
 /// A cursor over the remaining input; every read checks what is left first.
-struct Input<'a>(&'a [u8]);
+pub(crate) struct Input<'a>(pub(crate) &'a [u8]);
 
 impl<'a> Input<'a> {
-    fn take(&mut self, count: usize) -> Result<&'a [u8], FormatError> {
+    pub(crate) fn take(&mut self, count: usize) -> Result<&'a [u8], FormatError> {
         if count > self.0.len() {
-            return Err(malformed("prepared block is truncated"));
+            return Err(malformed("input is truncated"));
         }
         let (head, rest) = self.0.split_at(count);
         self.0 = rest;
         Ok(head)
     }
 
-    fn array<const N: usize>(&mut self) -> Result<[u8; N], FormatError> {
+    pub(crate) fn array<const N: usize>(&mut self) -> Result<[u8; N], FormatError> {
         let mut array = [0; N];
         array.copy_from_slice(self.take(N)?);
         Ok(array)
     }
 
-    fn u8(&mut self) -> Result<u8, FormatError> {
+    pub(crate) fn u8(&mut self) -> Result<u8, FormatError> {
         Ok(self.array::<1>()?[0])
     }
 
-    fn u32(&mut self) -> Result<u32, FormatError> {
+    pub(crate) fn u32(&mut self) -> Result<u32, FormatError> {
         Ok(u32::from_le_bytes(self.array()?))
     }
 
-    fn u64(&mut self) -> Result<u64, FormatError> {
+    pub(crate) fn u64(&mut self) -> Result<u64, FormatError> {
         Ok(u64::from_le_bytes(self.array()?))
     }
 
-    fn i64(&mut self) -> Result<i64, FormatError> {
+    pub(crate) fn i64(&mut self) -> Result<i64, FormatError> {
         Ok(i64::from_le_bytes(self.array()?))
+    }
+
+    pub(crate) fn f64(&mut self) -> Result<f64, FormatError> {
+        Ok(f64::from_bits(self.u64()?))
     }
 
     /// An element count whose elements of `element_bytes` each still fit in the remaining input,
     /// so a caller may reserve that many without trusting the sender.
-    fn len(&mut self, element_bytes: usize) -> Result<usize, FormatError> {
+    pub(crate) fn len(&mut self, element_bytes: usize) -> Result<usize, FormatError> {
         let count = usize::try_from(self.u64()?).map_err(|_| malformed("length out of range"))?;
         if count > self.0.len() / element_bytes {
             return Err(malformed("length exceeds the remaining input"));
