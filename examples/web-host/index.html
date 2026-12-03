@@ -256,8 +256,8 @@
                     <small id="opt-ram-budget-help">Memory the conversion may use before it spills to browser storage (1 to 8 GB). Defaults match the command-line converter.</small>
                     <small id="opt-ram-budget-error" class="field-error" hidden></small>
                     <label for="opt-block-workers">Block workers</label>
-                    <input id="opt-block-workers" type="number" inputmode="numeric" min="1" max="16" step="1" value="1" aria-describedby="opt-block-workers-help opt-block-workers-error" />
-                    <small id="opt-block-workers-help">Workers that prepare blocks in parallel (1 to 16). 1 converts in the converter worker alone; more workers use more memory and are capped to the cores and RAM budget.</small>
+                    <input id="opt-block-workers" type="number" inputmode="numeric" min="1" max="16" step="1" value="4" aria-describedby="opt-block-workers-help opt-block-workers-error" />
+                    <small id="opt-block-workers-help">Workers that prepare blocks in parallel (1 to 16, default 4). 1 converts in the converter worker alone; more workers use more memory, and the count is capped to the cores and RAM budget.</small>
                     <small id="opt-block-workers-error" class="field-error" hidden></small>
                 </fieldset>
             </details>

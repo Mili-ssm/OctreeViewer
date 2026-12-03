@@ -12,7 +12,7 @@ LAS/LAZ → conversión nativa → pareja versionada `.oct`/`.octattrs` → lect
 selección LOD/caché → vóxeles → WebGPU en un worker → host web.
 La V8 es el único formato ([FORMAT_V8](format/FORMAT_V8.md)); EPT y checkpoints se retiraron ([ADR 0061](../adr/0061-ept-y-checkpoints-se-retiran-con-la-v8.md)). COPC puede leerse
 como LAS/LAZ secuencial y reparticionarse; no se conserva su jerarquía como acceso COPC nativo.
-La conversión web LAS/LAZ es una ruta adicional con salida OPFS: un worker sobre `viewer_convert_core` (con la opción `blockWorkers`, por defecto 1, un pool de workers de bloques lo ayuda) con los mismos bytes que el CLI y spools en segmentos de JS y zonas OPFS paginadas ([ADR 0017](../adr/0017-zonas-opfs-paginadas-para-spools-web.md)). El conversor anterior (dos pasadas) se eliminó en M3b; `engine: "core"` se acepta sin efecto.
+La conversión web LAS/LAZ es una ruta adicional con salida OPFS: un worker sobre `viewer_convert_core` (con la opción `blockWorkers`, por defecto «auto, hasta 4» limitado por núcleos y RAM, un pool de workers de bloques lo ayuda) con los mismos bytes que el CLI y spools en segmentos de JS y zonas OPFS paginadas ([ADR 0017](../adr/0017-zonas-opfs-paginadas-para-spools-web.md)). El conversor anterior (dos pasadas) se eliminó en M3b; `engine: "core"` se acepta sin efecto.
 Explorar fuentes mayores de 500 GB sigue siendo objetivo sin validación de extremo a extremo.
 
 ## Componentes y puntos de entrada

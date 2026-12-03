@@ -347,7 +347,7 @@ test("effective_workers_follow_cores_and_memory", () => {
 test("the_window_is_what_the_budget_leaves_with_a_64_mib_floor", () => {
     const MIB = 1024 ** 2;
     const base = { ramBudgetBytes: 4096 * MIB, spoolBudgetBytes: 1024 * MIB, workers: 2 };
-    assert.equal(blockWindowBytes(base), (4096 - 1024 - 2 * 256) * MIB);
+    assert.equal(blockWindowBytes(base), (4096 - 1024 - 2 * 128) * MIB);
     assert.equal(blockWindowBytes({ ...base, workerPeakBytes: 512 * MIB }), (4096 - 1024 - 2 * 512) * MIB);
     assert.equal(blockWindowBytes({ ...base, ramBudgetBytes: 1024 * MIB }), 64 * MIB);
 });

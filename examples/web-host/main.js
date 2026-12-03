@@ -1072,6 +1072,8 @@ convertButton.addEventListener("click", () => {
     }
     const options = refreshConverterOptions();
     if (!options) return;
+    // The untouched field (its HTML default) is "auto": the worker lowers it to the cores and RAM without a warning.
+    if (optionFields.blockWorkers.value === optionFields.blockWorkers.defaultValue) delete options.blockWorkers;
     convertedFile = null;
     convertedAttributesFile = null;
     if (convertedDownloadUrl) URL.revokeObjectURL(convertedDownloadUrl);

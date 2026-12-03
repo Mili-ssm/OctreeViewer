@@ -9,7 +9,7 @@ test("defaults are the CLI defaults and map to core options", () => {
     const { errors, options } = validateConverterOptions(OPTION_DEFAULTS);
     assert.deepEqual(errors, {});
     assert.deepEqual(options, {
-        maxError: 0.01, maxMemoryMiB: 512, ramBudget: 4e9, blockWorkers: 1,
+        maxError: 0.01, maxMemoryMiB: 512, ramBudget: 4e9, blockWorkers: 4,
     });
     assert.deepEqual(validateConverterOptions().options, options);
     assert.deepEqual(Object.keys(OPTION_DEFAULTS), ["maxError", "plannerBudgetMiB", "ramBudgetGB", "blockWorkers"]);

@@ -107,15 +107,18 @@ function ramBudgetOf(options) {
     return Math.min(value, MAX_RAM_BUDGET);
 }
 
+// Without the option the count is "auto, up to 4": the cores and the RAM may lower it without a warning.
+const DEFAULT_BLOCK_WORKERS = 4;
+
 function blockWorkersOf(options) {
     const value = options?.blockWorkers;
-    if (value === undefined || value === null) return 1;
+    if (value === undefined || value === null) return { requested: DEFAULT_BLOCK_WORKERS, explicit: false };
     if (!Number.isInteger(value) || value < 1) throw new Error("option blockWorkers must be a whole number of 1 or more");
-    return value;
+    return { requested: value, explicit: true };
 }
 
-/** Block workers that fit this browser; fewer than requested posts a warning. */
-function effectiveWorkers(requested, ramBudget, spoolBudget) {
+/** Block workers that fit this browser; fewer than an explicit request posts a warning. */
+function effectiveWorkers({ requested, explicit }, ramBudget, spoolBudget) {
     const effective = typeof Worker === "undefined" || requested === 1
         ? 1
         : effectiveBlockWorkers({
@@ -124,7 +127,7 @@ function effectiveWorkers(requested, ramBudget, spoolBudget) {
             ramBudgetBytes: ramBudget,
             spoolBudgetBytes: spoolBudget,
         });
-    if (effective < requested) {
+    if (explicit && effective < requested) {
         self.postMessage({
             type: "warning",
             message: `Using ${effective} block worker${effective === 1 ? "" : "s"} instead of the ${requested} requested: `
@@ -253,7 +256,7 @@ async function convertWithCore(file, options) {
         let summary;
         let workersUsed = 1;
         if (workers > 1) {
-            // Task 12 measures the real per-worker peak; until then the window is what the budget leaves.
+            // The window is what the RAM budget leaves after the spools and the workers' peaks.
             const maxBytes = blockWindowBytes({
                 ramBudgetBytes: ramBudget, spoolBudgetBytes: spoolBudget, workers,
             });

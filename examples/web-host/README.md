@@ -169,7 +169,7 @@ development `index.html` of this folder.
    stays in the browser's local storage and can be downloaded or opened in the viewer. The available
    quota can interrupt a conversion; incomplete temporaries are removed when the browser lets the
    handle close. If you close the tab abruptly, a temporary may remain in site storage.
-   Under **Options**, **Block workers** (1 to 16, default 1) sets how many nested workers prepare
+   Under **Options**, **Block workers** (1 to 16, default 4, left untouched it means "auto") sets how many nested workers prepare
    blocks in parallel (the effective count is limited by cores, RAM and whether `Worker` exists in the
    worker scope; Firefox is not tested yet, see [PROBES.md](PROBES.md)); the browser probe checks the output is identical with 1 and 2 workers, and the
    result details show how many workers ran. The packaged `file://` build
@@ -375,10 +375,10 @@ converter.dispose();
 
 | Item | Behaviour |
 | --- | --- |
-| Options | `converterOptions` (creation) or `convert(file, { options })` (per call): `maxError`, `maxMemoryMiB`, `spatialWorkers`, `ramBudget` (bytes, default 4 GB, capped at 8 GB; also bounds how many block workers fit), `blockWorkers` (whole number of 1 or more, default 1: the conversion is one call; above 1 a pool of nested block workers prepares blocks while the converter worker writes them in plan order, so the output is byte-identical; the count actually used is limited by `navigator.hardwareConcurrency - 1`, the RAM left after the spools, and whether `Worker` exists in the worker scope; Firefox is not tested yet, see [PROBES.md](PROBES.md)). V8 is the only format and fixes the format, row order, points per block (64000) and spatial divisions (2): `formatVersion`, `rowOrder`, `pointsPerBlock` and `spatialDivisions` are refused with `option NAME was removed: V8 is the only format and fixes it` |
+| Options | `converterOptions` (creation) or `convert(file, { options })` (per call): `maxError`, `maxMemoryMiB`, `spatialWorkers`, `ramBudget` (bytes, default 4 GB, capped at 8 GB; also bounds how many block workers fit), `blockWorkers` (whole number of 1 or more; default "auto, up to 4": above 1 a pool of nested block workers prepares blocks while the converter worker writes them in plan order, so the output is byte-identical; an explicit 1, or an effective count of 1, is the single `convert()` call; the count actually used is limited by `navigator.hardwareConcurrency - 1`, the RAM left after the spools, and whether `Worker` exists in the worker scope; Firefox is not tested yet, see [PROBES.md](PROBES.md)). V8 is the only format and fixes the format, row order, points per block (64000) and spatial divisions (2): `formatVersion`, `rowOrder`, `pointsPerBlock` and `spatialDivisions` are refused with `option NAME was removed: V8 is the only format and fixes it` |
 | `ready` | Promise that settles once stale partial files are deleted; `convert()` waits for it on its own, so awaiting it is optional |
 | Events | `on("progress" \| "status" \| "warning" \| "complete" \| "cancelled" \| "error", callback)` returns an unsubscribe function |
-| `warning` | Emitted when OPFS is unavailable (Chrome `file://`): the conversion runs RAM-only and is limited by `ramBudget`; serve the page over `http://localhost` for large files; also emitted when fewer block workers than `blockWorkers` can be used (it names both counts) |
+| `warning` | Emitted when OPFS is unavailable (Chrome `file://`): the conversion runs RAM-only and is limited by `ramBudget`; serve the page over `http://localhost` for large files; also emitted when fewer block workers than an explicitly requested `blockWorkers` can be used (it names both counts; the default 4 lowered by cores or RAM is not a warning) |
 | Quota | Firefox without persistent storage stops at about 10 GiB, so a conversion that cannot fit is rejected up front; the worker asks for `persist()` first. Other browsers are not pre-checked (Chrome allows more than it reports); a `QuotaExceededError` becomes a "Not enough browser storage" error |
 | `cancel()` | Terminates the worker, deletes its partial files and rejects with an `AbortError`; the next `convert()` respawns the worker |
 | `complete` message | Carries `blockWorkers`, the number of block workers used (1 for the single-call conversion) |

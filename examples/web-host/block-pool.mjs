@@ -3,7 +3,8 @@
 // in plan order, so the output is byte-identical for every worker count.
 
 const MIB = 1024 * 1024;
-const DEFAULT_WORKER_PEAK_BYTES = 256 * MIB;
+// Record CONVERSION_PARALELA_T4B_03-12-2026: worker wasm memory peaked at 24 MB; Chromium costs 30-126 MB per worker (Belvedere).
+const DEFAULT_WORKER_PEAK_BYTES = 128 * MIB;
 const MIN_WINDOW_BYTES = 64 * MIB;
 
 /** Workers that fit the core count and the RAM left after the spools; never below 1. */

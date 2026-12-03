@@ -11,7 +11,7 @@ export const OPTION_DEFAULTS = Object.freeze({
     maxError: "0.01",
     plannerBudgetMiB: "512",
     ramBudgetGB: "4",
-    blockWorkers: "1",
+    blockWorkers: "4",
 });
 
 const MAX_PLANNER_BUDGET_MIB = 4096;
@@ -59,7 +59,7 @@ export function validateConverterOptions(raw = {}) {
     if (ram.error) errors.ramBudgetGB = ram.error;
     else options.ramBudget = ram.value * GB;
 
-    // The pool is off until the owner sees the measurements: 1 keeps the single-call conversion.
+    // Up to this many workers prepare blocks; 1 keeps the single-call conversion.
     const blockWorkers = integerInRange(input.blockWorkers, 1, MAX_BLOCK_WORKERS, "Block workers");
     if (blockWorkers.error) errors.blockWorkers = blockWorkers.error;
     else options.blockWorkers = blockWorkers.value;

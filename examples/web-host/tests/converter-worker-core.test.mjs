@@ -12,7 +12,7 @@ const source = spoolTiers + "\n" + blockPool + "\n" + (await readFile(new URL(".
 
 async function run({
     fail = null, zones = 2, quota = null, opfs = true, userAgent = "Chrome", persist = undefined,
-    estimate = {}, options = { maxError: 0.5 }, nestedWorkers = true, cores = 8, jobs = 3, failJob = null,
+    estimate = {}, options = { maxError: 0.5, blockWorkers: 1 }, nestedWorkers = true, cores = 8, jobs = 3, failJob = null,
 } = {}) {
     const messages = [], handles = [], removed = [], events = [], seen = {};
     const spawned = [];
@@ -227,14 +227,22 @@ test("Chrome reporting 10 GiB is not rejected for a 15 GiB need", async () => {
 });
 
 test("block_workers_one_keeps_the_single_call", async () => {
-    for (const options of [{ maxError: 0.5 }, { maxError: 0.5, blockWorkers: 1 }]) {
-        const { messages, events, spawned } = await run({ options });
-        assert.equal(events.filter((event) => event === "convert").length, 1);
-        assert.ok(!events.includes("plan") && !events.includes("finish"));
-        assert.equal(spawned.length, 0);
-        assert.equal(messages.find((message) => message.type === "complete").blockWorkers, 1);
-        assert.ok(!messages.some((message) => message.type === "warning"));
-    }
+    const { messages, events, spawned } = await run({ options: { maxError: 0.5, blockWorkers: 1 } });
+    assert.equal(events.filter((event) => event === "convert").length, 1);
+    assert.ok(!events.includes("plan") && !events.includes("finish"));
+    assert.equal(spawned.length, 0);
+    assert.equal(messages.find((message) => message.type === "complete").blockWorkers, 1);
+    assert.ok(!messages.some((message) => message.type === "warning"));
+});
+
+test("the_default_requests_four_workers_without_a_warning", async () => {
+    const pooled = await run({ options: { maxError: 0.5 } });
+    assert.equal(pooled.spawned.length, 4);
+    assert.equal(pooled.messages.find((message) => message.type === "complete").blockWorkers, 4);
+    const fewCores = await run({ options: { maxError: 0.5 }, cores: 2 });
+    assert.ok(fewCores.events.includes("convert") && fewCores.spawned.length === 0);
+    assert.equal(fewCores.messages.find((message) => message.type === "complete").blockWorkers, 1);
+    assert.ok(!fewCores.messages.some((message) => message.type === "warning"));
 });
 
 test("block_workers_two_plans_runs_the_pool_and_finishes", async () => {
