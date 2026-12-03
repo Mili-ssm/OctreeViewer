@@ -79,7 +79,7 @@ Revisión de técnicas del 13-11-2026 ([registro](records/benchmarks/REVIEW_TECH
 ### Orden general
 
 Orden acordado el 30-10-2026 ([requisitos](requirements.md#orden-de-trabajo-acordado)): etapa 4 integrada en la rama principal → R1 restante (R1-T1a es requisito de R3) → R4 → R3 ([ADR 0028](adr/0028-r4-antes-que-r3.md)) → R5 → V7 final → API pública y funciones →
-conversor web M6 (M4/M5 condicionales). El [plan V7](records/archive/format-v7-plan.md) desarrolla contratos,
+conversión paralela en el CLI y en el navegador ([resolución del 21-11-2026](requirements.md#resoluciones-del-21-11-2026)). El [plan V7](records/archive/format-v7-plan.md) desarrolla contratos,
 alternativas y verificación. V5, V6 y V7 se retiraron con la V8 (D4, 21-11-2026; [ADR 0047](adr/0047-v5-heredado-hasta-v8.md) cumplido): la tabla describe el orden histórico.
 
 | Fase | Resultado y cierre | Estado |

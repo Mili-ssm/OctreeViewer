@@ -121,7 +121,7 @@ Demostración (RQ-11): un dataset real ≥ 50 GB y una réplica sintética en mo
 2. Escala: R4 (pirámide densa y rejilla global) → R3 (cubos en GPU; [ADR 0028](adr/0028-r4-antes-que-r3.md), 01-11-2026) → R5 (jerarquía paginada y
    remoto) → congelar V7 final ([plan de render](records/archive/render-y-carga-escala.md)).
 3. API pública y funciones RF-10 a RF-15.
-4. Conversor web: M6 (Majadas) con un worker; M4/M5 solo si M6 supera 60 min o la experiencia lo pide.
+4. Conversión paralela en el CLI y en el navegador (plan `docs/plans/conversion-paralela.md`, en la rama `feat/conversion-paralela`, [PR #122](https://github.com/Mili-ssm/OctreeViewer/pull/122)); el pool de workers ya no depende de M6 ([resolución del 21-11-2026](#resoluciones-del-21-11-2026)).
 
 ## Resoluciones del 30-10-2026
 
@@ -215,6 +215,7 @@ Opciones y recomendación originales de cada pregunta: `git show 10e5074^:docs/e
 | Compresión de V8 (D3) | Solo LZ4; zstd y `--attr-codec` fuera. | [ADR 0060](adr/0060-v8-solo-lz4.md) |
 | Solo V8 (D4) | V8 congelada sobre `v8.1-pre` y único formato: se retiran v5, v6, v7, las revisiones previas, la entrada EPT y los checkpoints (RF-26 no aplica hasta que vuelvan). Un fichero antiguo da un error que pide reconvertir. | [Plan](records/archive/formato-v8-congelado.md), [ADR 0058](adr/0058-formato-v8-experimental.md), [ADR 0061](adr/0061-ept-y-checkpoints-se-retiran-con-la-v8.md), [referencia](reference/format/FORMAT_V8.md) |
 | Requisitos V1–V5 del diseño de V8 | Cumplidos: V1 (equivalencia de datos con v7, 0 diferencias; compara datos, no píxeles) en el [registro de equivalencia](records/benchmarks/V1_EQUIVALENCIA_V8_PRE1_21-11-2026.md); V2 (−34,8 a −40,6 % de salida) y V4 (el registro mide el tiempo de conversión de v7 frente a v8.1-pre con el mismo binario; el propietario lo aceptó como V4 el 21-11-2026, tarea 0 del plan) en el [registro de medida](records/benchmarks/FORMATO_V8_PRE1_20-11-2026.md); V3 (mismos bytes web y CLI) por las puertas de paridad de `scripts/check.sh`; V5 (distancia reproducible con semilla fija) en [FORMAT_V8](reference/format/FORMAT_V8.md#bloque-de-metadatos). | [Diseño](records/archive/formato-v8.md#requisitos) |
+| Conversión paralela | El plan de conversión paralela en el CLI y en el navegador (`docs/plans/conversion-paralela.md`, rama `feat/conversion-paralela`) sustituye al del conversor web paralelo y deja sin efecto «M4/M5 solo si M6 supera 60 min» (30-10-2026); confirmado por el propietario el 03-12-2026. | [PR #122](https://github.com/Mili-ssm/OctreeViewer/pull/122), [plan sustituido](plans/conversor-web-paralelo.md) |
 
 ## Catálogo: funcional o técnico, duro o blando (aceptado 19-11-2026)
 
