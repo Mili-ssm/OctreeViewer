@@ -791,6 +791,36 @@ impl FormatWriterOptions {
     pub(crate) fn page_target_bytes(&self) -> usize {
         self.page_target_bytes
     }
+
+    /// Appends the options for a block encoder running in another instance: the error limit as
+    /// `f64` bits, the block limit and page target as `u64`, then the row order tag
+    /// (0 unset, 1 source, 2 hybrid).
+    pub(crate) fn put_context_bytes(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&self.max_quantization_error.to_bits().to_le_bytes());
+        out.extend_from_slice(&self.max_uncompressed_block_bytes.to_le_bytes());
+        out.extend_from_slice(&(self.page_target_bytes as u64).to_le_bytes());
+        out.push(match self.row_order {
+            None => 0,
+            Some(RowOrder::Source) => 1,
+            Some(RowOrder::Hybrid) => 2,
+        });
+    }
+
+    /// Reads what [`Self::put_context_bytes`] wrote, applying the checks of [`Self::new`].
+    pub(crate) fn take_context_bytes(
+        input: &mut crate::prepared_bytes::Input<'_>,
+    ) -> Result<Self, FormatError> {
+        let mut options = Self::new(input.f64()?, input.u64()?)?;
+        options.page_target_bytes = usize::try_from(input.u64()?)
+            .map_err(|_| crate::prepared_bytes::malformed("page target out of range"))?;
+        options.row_order = match input.u8()? {
+            0 => None,
+            1 => Some(RowOrder::Source),
+            2 => Some(RowOrder::Hybrid),
+            _ => return Err(crate::prepared_bytes::malformed("unknown row order tag")),
+        };
+        Ok(options)
+    }
 }
 
 /// A fully encoded block ready for ordered append to a format writer.

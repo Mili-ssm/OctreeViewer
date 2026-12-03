@@ -41,6 +41,8 @@ mod storage_reader;
 #[cfg(test)]
 extern crate self as viewer_format;
 #[cfg(test)]
+mod test_metadata;
+#[cfg(test)]
 mod test_support;
 mod version;
 mod writer;
@@ -94,7 +96,7 @@ pub use version::{FileRole, FormatIdentity, FormatVersion, probe_format};
 
 #[cfg(all(feature = "async-reader", not(target_arch = "wasm32")))]
 pub use async_reader::{AsyncFormatReader, AsyncReadError};
-pub use block_encoder::FormatBlockEncoder;
+pub use block_encoder::{FormatBlockEncoder, OwnedBlockEncoder};
 #[cfg(not(target_arch = "wasm32"))]
 pub use parallel_reader::{
     ParallelReadError, ParallelReadProgress, ParallelReadStatus, read_selected_parallel,
