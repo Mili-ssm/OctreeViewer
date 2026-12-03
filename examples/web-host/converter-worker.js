@@ -9,6 +9,7 @@ let compiledWasm = null;
 async function compileWasm() {
     const url = new URL("../../pkg/viewer_wasm_bg.wasm", self.location.href);
     const response = await fetch(url);
+    if (!response.ok) throw new Error(`Could not load the converter module: HTTP ${response.status} for ${url}`);
     try {
         return await WebAssembly.compileStreaming(response.clone());
     } catch { // streaming unavailable or the server sends the wrong MIME type
@@ -16,10 +17,20 @@ async function compileWasm() {
     }
 }
 
-// One call site: package-local.py swaps it for the embedded-bytes initializer.
-async function initWasm() {
+// package-local.py swaps these two lines for the embedded-bytes initializer.
+async function loadWasm() {
     compiledWasm = await compileWasm();
     await init({ module_or_path: compiledWasm });
+}
+
+// Once per worker, however many conversions it runs; two quick conversions share one in-flight load.
+let wasmReady = null;
+function initWasm() {
+    wasmReady ??= loadWasm().catch((error) => {
+        wasmReady = null; // a failed load (network) may be retried by the next conversion
+        throw error;
+    });
+    return wasmReady;
 }
 
 // Nested workers are created like this one is loaded: package-local.py swaps it for a Blob worker.
@@ -29,12 +40,8 @@ function spawnBlockWorker() {
 
 const LEGACY_REMOVED = 'the legacy converter was removed; omit `engine` or use "core"';
 
-// The host cancels by terminating this worker (see converter-api.mjs), which takes the pool with it;
-// a `cancel` message aborts the running conversion cleanly instead.
-let activeSession = null;
-
+// The host cancels by terminating this worker (see converter-api.mjs), which takes the pool with it.
 self.addEventListener("message", ({ data }) => {
-    if (data?.type === "cancel") activeSession?.abort.abort();
     if (data?.type !== "convert") return;
     if (data.engine === "legacy") self.postMessage({ type: "error", message: LEGACY_REMOVED });
     else void convertWithCore(data.file, data.options ?? {});
@@ -188,7 +195,6 @@ async function convertWithCore(file, options) {
     const startedAt = performance.now();
     const session = createSession();
     const { handles } = session;
-    activeSession = session;
     let spoolHost = null;
     let directory = null;
     let names = [];
@@ -293,15 +299,14 @@ async function convertWithCore(file, options) {
             timings: { totalMs: Math.round(performance.now() - startedAt) },
         });
     } catch (error) {
-        const message = error?.name === "QuotaExceededError"
-            ? await quotaMessage(estimate)
-            : error instanceof Error ? error.message : String(error);
-        await cleanup(session, () => {
+        // The handles are released before the (awaited) quota text is built, as before the pool existed.
+        await cleanup(session, async () => {
+            const message = error?.name === "QuotaExceededError"
+                ? await quotaMessage(estimate)
+                : error instanceof Error ? error.message : String(error);
             self.postMessage(error?.name === "AbortError"
                 ? { type: "cancelled", message }
                 : { type: "error", message });
         });
-    } finally {
-        if (activeSession === session) activeSession = null;
     }
 }

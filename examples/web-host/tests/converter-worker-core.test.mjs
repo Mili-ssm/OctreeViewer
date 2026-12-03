@@ -107,7 +107,7 @@ async function run({
         },
         TextEncoder, Uint8Array, Blob, URL, AbortController, queueMicrotask, clearTimeout,
         crypto: { randomUUID: () => "core-pair" }, performance, setTimeout, Date, DOMException,
-        fetch: async () => ({ clone() { return this; } }),
+        fetch: async () => ({ ok: true, clone() { return this; } }),
         WebAssembly: { compileStreaming: async () => ({ compiled: true }) },
         init: async () => {}, WasmCoreConverter: CoreConverter,
         ...(nestedWorkers ? { Worker: FakeBlockWorker } : {}),
