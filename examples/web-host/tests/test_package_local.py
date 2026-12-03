@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -33,6 +34,20 @@ class Scripts(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "script":
             self.active = False
+
+
+DECLARATION = re.compile(r"^(?:export\s+)?(?:async\s+)?(let|const|var|function\*?|class)\s+([^;=({]*)", re.MULTILINE)
+
+
+def top_level_names(source):
+    """Names declared at column 0 (let/const/var lists, functions, classes), repeats kept."""
+    names = []
+    for kind, rest in DECLARATION.findall(source):
+        if kind in ("let", "const", "var"):
+            names += [n.strip() for n in rest.split(",") if re.fullmatch(r"[\w$]+", n.strip())]
+        else:
+            names.append(rest.strip())
+    return names
 
 
 class LocalPackageTests(unittest.TestCase):
@@ -110,6 +125,39 @@ export { initSync, __wbg_init as default };
             self.assertIn('type: "module",', (embed / "converter-api.mjs").read_text())
             self.assertIn('from "./viewer_wasm.js"', (embed / "viewer-worker.js").read_text())
             self.assertIn("export function createSpoolHost(", (embed / "spool-tiers.mjs").read_text())
+
+    def test_real_glue_names_do_not_clash_with_the_inlined_modules(self):
+        """Each worker script concatenates the glue with host modules: a repeated top-level name is a SyntaxError."""
+        real_root = package_local.ROOT
+        glue = next((p for p in (real_root / "pkg", real_root / "target" / "convert_parity" / "pkg")
+                     if (p / "viewer_wasm.js").is_file()), None)
+        if glue is None:
+            # scripts/check.sh does not build pkg/ (only target/convert_parity/pkg, unless CHECK_WASM_BINDINGS=0).
+            self.skipTest("no wasm-bindgen glue: run scripts/build-wasm-bindings.sh")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shutil.copytree(glue, root / "pkg")
+            output = root / "output"
+            with patch.object(package_local, "ROOT", root), patch(
+                "sys.argv", ["package-local.py", "--output", str(output)]
+            ):
+                package_local.main()
+            parser = Scripts()
+            parser.feed((output / "index.html").read_text())
+        runtime = parser.scripts[0][1]
+        sources = {"page": runtime}
+        for name in ["WORKER_SOURCE", "BUILD_WORKER_SOURCE", "CONVERTER_WORKER_SOURCE"]:
+            sources[name] = json.loads(re.search(rf"^const {name} = (.*);$", runtime, re.MULTILINE)[1])
+        converter = sources["CONVERTER_WORKER_SOURCE"]
+        sources["BLOCK_WORKER_SOURCE"] = json.loads(
+            re.search(r"^const BLOCK_WORKER_SOURCE = (.*);$", converter, re.MULTILINE)[1]
+        )
+        for name, source in sources.items():
+            declared = top_level_names(source)
+            clashes = sorted({n for n in declared if declared.count(n) > 1})
+            self.assertEqual(clashes, [], f"{name}: top-level names declared twice")
+            if name != "page":
+                self.assertIn("wasmModule", declared)  # the glue is in this script
 
     def check_converter_worker(self, worker):
         """The pool pieces: module compiled from the embedded bytes, pool inlined, Blob block worker."""

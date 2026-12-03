@@ -6,8 +6,10 @@ Needs Playwright for Python (`pip install playwright`) and fresh bindings in `pk
 (`scripts/build-wasm-bindings.sh`). Drives the demo page (the Convert panel), from a local HTTP
 server (`examples/web-host/index.html`) and from the packaged `file://` build (`package-local.py`
 into a temporary folder), with `blockWorkers` 1 and 2. Prints one SHA-256 per run and checks that
-the four `.oct` (and the four `.octattrs`) are identical and that the pool really ran (Playwright
-counts the converter worker and its nested block workers). Then cancels a conversion with 2 block
+the four `.oct` (and the four `.octattrs`) are non-empty and identical and that the pool really ran
+(Playwright counts the converter worker and its nested block workers, and the page shows the worker
+count the pool reports, which must equal the requested one: a silent fallback to one worker fails).
+A `pageerror` fails the run. Then cancels a conversion with 2 block
 workers over HTTP and checks that no `.partial` file remains in OPFS (polled for up to 20 s: the host
 removes them after the worker's file handles are released). Every wait has a timeout.
 Exit code: 0 all checks pass; 1 a check failed; 2 Chromium could not be launched.
@@ -18,6 +20,7 @@ import hashlib
 import http.server
 import json
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -34,6 +37,7 @@ CHROMIUM = os.environ.get("BLOCK_POOL_CHROMIUM")
 TIMEOUT_MS = 180_000
 CANCEL_TIMEOUT_MS = 60_000
 PARTIALS_TIMEOUT_S = 20
+PAGE_ERRORS = []
 # The sample converts in under a second; the cancel run uses this many copies of its points.
 CANCEL_COPIES = 40
 
@@ -70,7 +74,7 @@ def repeated_las(source, target, times):
 def open_page(browser, url, blockWorkers, workdir, source=None):
     page = browser.new_page(accept_downloads=True)
     page.set_default_timeout(TIMEOUT_MS)
-    page.on("pageerror", lambda error: print(f"pageerror: {error}", file=sys.stderr))
+    page.on("pageerror", lambda error: (print(f"pageerror: {error}", file=sys.stderr), PAGE_ERRORS.append(str(error))))
     page.goto(url)
     page.set_input_files("#convert-file", str(source or INPUT))
     page.evaluate("document.getElementById('convert-options').open = true")
@@ -91,6 +95,8 @@ def convert(browser, label, url, blockWorkers, workdir):
     if page.is_hidden("#convert-download"):
         raise RuntimeError(f"{label} blockWorkers={blockWorkers}: {page.inner_text('#convert-result')}")
     result = page.inner_text("#convert-result")
+    details = page.inner_text("#convert-details")
+    reported = re.search(r"Block workers: (\d+)", details)
     warning = page.inner_text("#convert-warning") if page.is_visible("#convert-warning") else ""
     saved = {}
     for kind, button in (("oct", "#convert-download"), ("octattrs", "#convert-download-attributes")):
@@ -99,9 +105,12 @@ def convert(browser, label, url, blockWorkers, workdir):
         target = Path(workdir) / f"{label}-{blockWorkers}.{kind}"
         download.value.save_as(target)
         saved[kind] = sha256(target)
+        saved[kind + "Size"] = target.stat().st_size
     page.close()
     entry = {"run": f"{label} blockWorkers={blockWorkers}", "oct": saved["oct"], "octattrs": saved["octattrs"],
-             "result": result, "warning": warning, "workersSpawned": len(spawned)}
+             "octSize": saved["octSize"], "octattrsSize": saved["octattrsSize"],
+             "result": result, "warning": warning, "workersSpawned": len(spawned),
+             "workersReported": int(reported[1]) if reported else None}
     print(json.dumps(entry))
     return entry
 
@@ -142,10 +151,20 @@ def main():
         def log_message(self, *args):
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(ROOT)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    http_url = f"http://127.0.0.1:{server.server_port}/examples/web-host/index.html"
     failures = []
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(ROOT)))
+    try:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        http_url = f"http://127.0.0.1:{server.server_port}/examples/web-host/index.html"
+        run_all(http_url, failures)
+    finally:
+        server.shutdown()
+        server.server_close()
+    print("FAIL: " + "; ".join(failures) if failures else "PASS: four identical non-empty outputs, 1 and 2 workers reported, no partials after cancel")
+    sys.exit(1 if failures else 0)
+
+
+def run_all(http_url, failures):
     with tempfile.TemporaryDirectory() as directory, sync_playwright() as p:
         package = Path(directory) / "package"
         subprocess.run([sys.executable, str(ROOT / "examples/web-host/package-local.py"), "--output", str(package)],
@@ -167,6 +186,11 @@ def main():
                 if len(digests) != 1:
                     failures.append(f"{kind} outputs differ: {sorted(digests)}")
             for run, workers in zip(runs, (1, 2, 1, 2)):
+                for kind in ("oct", "octattrs"):
+                    if run[kind + "Size"] <= 0:
+                        failures.append(f"{run['run']}: empty .{kind}")
+                if run["workersReported"] != workers:
+                    failures.append(f"{run['run']}: pool reported {run['workersReported']} workers, requested {workers}")
                 # The converter worker plus its block workers (none for 1: the single-call path).
                 expected = 1 if workers == 1 else 1 + workers
                 if run["workersSpawned"] != expected:
@@ -179,11 +203,10 @@ def main():
                 failures.append(f"partial files left after cancel: {partials}")
             if "cancel" not in notice.lower():
                 failures.append(f"no cancel notice: {notice!r}")
+            if PAGE_ERRORS:
+                failures.append(f"page errors: {PAGE_ERRORS}")
         finally:
             browser.close()
-            server.shutdown()
-    print("FAIL: " + "; ".join(failures) if failures else "PASS: four identical outputs, no partials after cancel")
-    sys.exit(1 if failures else 0)
 
 
 main()

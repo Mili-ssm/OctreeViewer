@@ -170,7 +170,8 @@ development `index.html` of this folder.
    quota can interrupt a conversion; incomplete temporaries are removed when the browser lets the
    handle close. If you close the tab abruptly, a temporary may remain in site storage.
    Under **Options**, **Block workers** (1 to 16, default 1) sets how many nested workers prepare
-   blocks in parallel; the output is byte-identical for every count. The packaged `file://` build
+   blocks in parallel; the browser probe checks the output is identical with 1 and 2 workers, and the
+   result details show how many workers ran. The packaged `file://` build
    supports it too (the workers are Blob workers).
 3. This web path keeps XYZ, intensity, classification, returns, angle, user data, point source ID,
    GPS time, RGB and NIR when present. It does not keep Extra Bytes or CRS.

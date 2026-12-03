@@ -1092,6 +1092,7 @@ convertButton.addEventListener("click", () => {
     convertOptionsFields.disabled = true;
     convertCancelButton.hidden = false;
     convertStatus.textContent = `Preparing local conversion of ${file.name}… (Esc cancels)`;
+    let blockWorkersRan;
     try {
         converterApi = createConverter();
         converterApi.on("status", ({ message }) => { convertStatus.textContent = message; });
@@ -1099,6 +1100,7 @@ convertButton.addEventListener("click", () => {
             convertWarning.textContent = message;
             convertWarning.hidden = false;
         });
+        converterApi.on("complete", (data) => { blockWorkersRan = data.blockWorkers; });
         converterApi.on("progress", ({ processedPoints, totalPoints, stage }) => {
             convertProgress.max = Number(totalPoints) || 1;
             convertProgress.value = Number(processedPoints);
@@ -1111,7 +1113,9 @@ convertButton.addEventListener("click", () => {
             convertedAttributesOutputName = outputAttributesName;
             convertProgress.value = convertProgress.max;
             convertStatus.textContent = "";
-            const details = [timingsText(timings), spoolText(spool)].filter(Boolean).join(" · ");
+            // The workers that really ran: a pool that fell back to one worker shows 1 here.
+            const workersDetail = blockWorkersRan === undefined ? "" : `Block workers: ${blockWorkersRan}`;
+            const details = [timingsText(timings), spoolText(spool), workersDetail].filter(Boolean).join(" · ");
             convertDetails.textContent = details;
             convertDetails.hidden = !details;
             convertDownloadButton.hidden = false;
