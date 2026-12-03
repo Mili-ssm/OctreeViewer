@@ -1,11 +1,11 @@
 # Estado del proyecto
 
-Estado: vivo · 28-11-2026
+Estado: vivo · 03-12-2026
 
 Resumen de decisiones vigentes, estado por línea de trabajo y prioridades. El repositorio es público
 desde el 15-11-2026 como proyecto experimental pre-1.0 de un solo propietario; la portada está en el
 [README](../README.md) (inglés) y el índice de documentos en [docs/README.md](README.md). El trabajo
-pendiente vive en [issues](https://github.com/Mili-ssm/OctreeViewer/issues) (lista actual con `gh issue list`). La demo experimental está publicada en V8 desde `82416ae` (21-11-2026; antes, con una muestra V7: [plan](records/archive/muestra-de-la-demo-en-v7.md); aviso transitorio de pérdida del dispositivo al cargar: [#36](https://github.com/Mili-ssm/OctreeViewer/issues/36)); [#35](https://github.com/Mili-ssm/OctreeViewer/issues/35) está cerrada: la fase 1 (niveles a demanda, [registro](records/benchmarks/R3_FASE1_NIVELES_A_DEMANDA_16-11-2026.md)) se fusionó en `main` ([PR #55](https://github.com/Mili-ssm/OctreeViewer/pull/55)), salvo el p95 de petición a residente ([#54](https://github.com/Mili-ssm/OctreeViewer/issues/54)). [#44](https://github.com/Mili-ssm/OctreeViewer/issues/44) (el nivel cambiaba por octantes enteros) se cerró el 19-11-2026 ([ADR 0050](adr/0050-nivel-por-celda-segun-distancia.md); la fase 2a, LOD por celda, está fusionada ([PR #56](https://github.com/Mili-ssm/OctreeViewer/pull/56), [plan](records/archive/fase-2a-lod-por-celda-en-gpu.md)) y es el único modo: el modo octante se retiró (decidido el 18-11-2026, en `main` desde el 19-11-2026 ([ADR 0056](adr/0056-se-retira-el-modo-octante.md)); la 2b, rango por nodo y transiciones de un nivel, se cerró el 19-11-2026 con el [plan del ADR 0055](records/archive/adr-0055-rango-por-nodo.md); queda la 2c), y el selector de tamaño mínimo ([ADR 0049](adr/0049-tamano-minimo-del-voxel.md); implementado en la demo el 18-11-2026 con `setMinLength` y `setContinuity`; falta leer la unidad del CRS y desactivar el modo longitud con un CRS geográfico).
+pendiente vive en [issues](https://github.com/Mili-ssm/OctreeViewer/issues) (lista actual con `gh issue list`). La demo experimental está publicada en V8 desde `82416ae` (21-11-2026; antes, con una muestra V7: [plan](records/archive/muestra-de-la-demo-en-v7.md); aviso transitorio de pérdida del dispositivo al cargar: [#36](https://github.com/Mili-ssm/OctreeViewer/issues/36)); [#35](https://github.com/Mili-ssm/OctreeViewer/issues/35) está cerrada: la fase 1 (niveles a demanda, [registro](records/benchmarks/R3_FASE1_NIVELES_A_DEMANDA_16-11-2026.md)) se fusionó en `main` ([PR #55](https://github.com/Mili-ssm/OctreeViewer/pull/55)), salvo el p95 de petición a residente ([#54](https://github.com/Mili-ssm/OctreeViewer/issues/54)). [#44](https://github.com/Mili-ssm/OctreeViewer/issues/44) (el nivel cambiaba por octantes enteros) se cerró el 19-11-2026 ([ADR 0050](adr/0050-nivel-por-celda-segun-distancia.md); la fase 2a, LOD por celda, está fusionada ([PR #56](https://github.com/Mili-ssm/OctreeViewer/pull/56), [plan](records/archive/fase-2a-lod-por-celda-en-gpu.md)) y es el único modo: el modo octante se retiró (decidido el 18-11-2026, en `main` desde el 19-11-2026 ([ADR 0056](adr/0056-se-retira-el-modo-octante.md)); la 2b, rango por nodo y transiciones de un nivel, se cerró el 19-11-2026 con el [plan del ADR 0055](records/archive/adr-0055-rango-por-nodo.md); la 2c está medida y espera la respuesta de OQ-17, [#99](https://github.com/Mili-ssm/OctreeViewer/issues/99)), y el selector de tamaño mínimo ([ADR 0049](adr/0049-tamano-minimo-del-voxel.md); implementado en la demo el 18-11-2026 con `setMinLength` y `setContinuity`).
 
 ## Estado actual
 
@@ -64,7 +64,7 @@ Pendiente (el detalle vive en issues y PR; los huecos transitorios del conjunto 
 - [PR #88](https://github.com/Mili-ssm/OctreeViewer/pull/88): experimento en borrador y aparcado (tramo único como fuente de la emisión y borrado de la maquinaria por octante).
 - Preguntas del propietario que aún no tocan (su condición no se cumple): OQ-01 a OQ-04 y OQ-07 ([#21](https://github.com/Mili-ssm/OctreeViewer/issues/21)–[#25](https://github.com/Mili-ssm/OctreeViewer/issues/25)). [#69](https://github.com/Mili-ssm/OctreeViewer/issues/69) (OQ-14) se cerró el 19-11-2026: Majadas cabe en el pool.
 
-Activo (D3c completado el 15-11-2026; PR #1 y #29 fusionadas en `main`); siguiente trabajo en [Cómo retomar](records/archive/mejoras-pendientes-13-11-2026.md#cómo-retomar-15-11-2026).
+El [plan de mejoras](records/archive/mejoras-pendientes-13-11-2026.md) está completado (PR #1 y #29 fusionadas en `main`).
 Lo pendiente vive en [issues](https://github.com/Mili-ssm/OctreeViewer/issues) y las ramas en [PRs](https://github.com/Mili-ssm/OctreeViewer/pulls) ([reglas](../CONTRIBUTING.md#issues-y-prs)): `feat/r3-v75` se integró con la [PR #1](https://github.com/Mili-ssm/OctreeViewer/pull/1) y los experimentos son PRs en borrador con la etiqueta `experimento` (#2–#10 se cerraron el 27-11-2026, superadas por la V8; sus ramas siguen en el remoto).
 
 | Orden | Trabajo | Estado | Siguiente paso |
@@ -79,7 +79,7 @@ Revisión de técnicas del 13-11-2026 ([registro](records/benchmarks/REVIEW_TECH
 ### Orden general
 
 Orden acordado el 30-10-2026 ([requisitos](requirements.md#orden-de-trabajo-acordado)): etapa 4 integrada en la rama principal → R1 restante (R1-T1a es requisito de R3) → R4 → R3 ([ADR 0028](adr/0028-r4-antes-que-r3.md)) → R5 → V7 final → API pública y funciones →
-conversor web M6 (M4/M5 condicionales). Esta es la única lista activa. El [plan V7](records/archive/format-v7-plan.md) desarrolla contratos,
+conversor web M6 (M4/M5 condicionales). El [plan V7](records/archive/format-v7-plan.md) desarrolla contratos,
 alternativas y verificación. V5, V6 y V7 se retiraron con la V8 (D4, 21-11-2026; [ADR 0047](adr/0047-v5-heredado-hasta-v8.md) cumplido): la tabla describe el orden histórico.
 
 | Fase | Resultado y cierre | Estado |

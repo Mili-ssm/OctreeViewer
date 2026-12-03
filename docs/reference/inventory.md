@@ -1,4 +1,4 @@
-# Inventario del proyecto — 21-11-2026
+# Inventario del proyecto — 03-12-2026
 
 Mapa de referencia del código, manifests, pruebas e informes de este checkout. Estado y
 prioridades activas: [estado](../estado.md); índice de documentos: [docs/README.md](../README.md).
@@ -118,5 +118,5 @@ necesidad concreta y evidencia suficiente; se favorecen cambios locales y contra
 
 Suites, alcance y lo que `scripts/check.sh` no cubre: [CONTRIBUTING](../../CONTRIBUTING.md#checks).
 Las entregas archivadas conservan sus checks originales, sin atribuirlos a revisiones posteriores.
-Al cerrar trabajo: actualizar la prioridad del README, conservar evidencia en el informe temático
+Al cerrar trabajo: actualizar las prioridades de `docs/estado.md`, conservar evidencia en el informe temático
 y no reintroducir casillas históricas como pendientes activos.
