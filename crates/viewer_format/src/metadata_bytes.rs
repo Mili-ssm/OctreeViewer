@@ -69,6 +69,9 @@ impl FormatMetadata {
         frame: &GlobalFrame,
     ) -> Result<(), FormatError> {
         write_index_prefix(index, self, frame)?;
+        index
+            .writer
+            .push(u8::from(self.sampling_policy().is_some()));
         let hierarchy = self.dataset().hierarchy();
         let data_bounds = hierarchy.stats().data_bounds;
         put_f64s(index.writer, &data_bounds.min());
@@ -158,6 +161,18 @@ impl FormatMetadata {
         }
         let limits = FormatReaderLimits::default();
         let prefix = with_cursor(&mut input, |cursor| parse_index_prefix(cursor, &limits))?;
+        // The prefix reads an empty policy as absent; the flag tells them apart.
+        let sampling_policy = match input.u8()? {
+            0 if prefix.sampling_policy.is_none() => None,
+            1 => Some(prefix.sampling_policy.unwrap_or_default()),
+            0 => return Err(malformed("absent sampling policy has text")),
+            tag => {
+                return Err(FormatError::InvalidTag {
+                    field: "sampling policy flag",
+                    tag,
+                });
+            }
+        };
         let data_bounds = SpatialBounds::new(input.f64s()?, input.f64s()?)?;
 
         let count = input.len(MIN_NODE_BYTES)?;
@@ -283,7 +298,7 @@ impl FormatMetadata {
         let metadata = Self::new(
             DatasetMetadata::new(CoordinateFrame::new(prefix.dataset_origin)?, hierarchy),
             None,
-            prefix.sampling_policy,
+            sampling_policy,
             ranges,
         )?
         .with_visual_scale(prefix.visual_scale)?

@@ -32,6 +32,23 @@ fn the_bytes_rebuild_an_equal_metadata() {
 }
 
 #[test]
+fn absent_and_empty_strings_survive_the_round_trip() {
+    let base = positions_only();
+    // `with_global_frame` derives the CRS label from the frame, so `crs` cannot be `Some("")`
+    // independently of it; the sampling policy is the only free optional string.
+    for policy in [None, Some(String::new()), Some("text".to_owned())] {
+        let original =
+            FormatMetadata::new(base.dataset().clone(), None, policy.clone(), Vec::new())
+                .unwrap()
+                .with_global_frame(base.global_frame().unwrap().clone())
+                .unwrap();
+        assert_eq!(original.sampling_policy(), policy.as_deref());
+        let rebuilt = FormatMetadata::from_context_bytes(&bytes_of(&original)).unwrap();
+        assert_eq!(rebuilt, original, "sampling policy {policy:?}");
+    }
+}
+
+#[test]
 fn malformed_metadata_bytes_are_an_error() {
     let original = rgb_and_intensity_with_lod();
     let valid = bytes_of(&original);
@@ -63,7 +80,7 @@ fn malformed_metadata_bytes_are_an_error() {
         original.global_frame().unwrap(),
     )
     .unwrap();
-    let count_at = 4 + 1 + prefix.len() + 48;
+    let count_at = 4 + 1 + prefix.len() + 1 + 48;
     assert_eq!(valid[count_at..count_at + 8], 5_u64.to_le_bytes());
 
     let mut too_many = valid.clone();
@@ -86,6 +103,14 @@ fn malformed_metadata_bytes_are_an_error() {
     let mut orphan = valid.clone();
     orphan[parent_at..parent_at + 8].copy_from_slice(&99_u64.to_le_bytes());
     assert!(FormatMetadata::from_context_bytes(&orphan).is_err());
+
+    // A node's children are found through parent pointers: renaming node 3 leaves its child (id 4)
+    // pointing to a node that does not exist.
+    let mut missing_child = valid.clone();
+    let id_at = count_at + 8 + root_record.len();
+    assert_eq!(valid[id_at..id_at + 8], 3_u64.to_le_bytes());
+    missing_child[id_at..id_at + 8].copy_from_slice(&77_u64.to_le_bytes());
+    assert!(FormatMetadata::from_context_bytes(&missing_child).is_err());
 
     // A metadata without a global frame is not a block encoder context.
     let mut no_frame = valid[..5].to_vec();
