@@ -212,7 +212,7 @@ Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución comp
   - Tras un fallo: `converter.fail`, se terminan **todos** los workers, y la promesa rechaza con el error del trabajo más bajo. Con `signal` abortada: lo mismo, con `AbortError`; un error pendiente gana a la cancelación.
   - `maxInFlight = 2 × workers`.
 
-- [ ] **Step 1:** tests con `node:test` y un `FakeWorker` como el de `tests/converter-api.test.mjs`, con un conversor falso que registra las llamadas:
+- [x] **Step 1:** tests con `node:test` y un `FakeWorker` como el de `tests/converter-api.test.mjs`, con un conversor falso que registra las llamadas:
   - `results_are_applied_in_cursor_order_when_workers_answer_out_of_order`
   - `a_worker_error_fails_with_the_lowest_job_and_terminates_all` (Review Focus 2)
   - `a_job_without_answer_times_out`
@@ -221,7 +221,7 @@ Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución comp
   - `no_ready_worker_falls_back_to_inline` (Review Focus 4)
   - `an_abort_terminates_all_and_rejects_with_abort_error`
   - `effective_workers_follow_cores_and_memory`: `hardwareConcurrency` 2 → 1; RAM para dos workers con 8 pedidos → 2 (Review Focus 4).
-- [ ] **Step 2:** `node --test examples/web-host/tests/block-pool.test.mjs` → falla; implementar; repetir → pasa. Commit `feat(web-host): block pool logic`.
+- [x] **Step 2:** `node --test examples/web-host/tests/block-pool.test.mjs` → falla; implementar; repetir → pasa. Commit `feat(web-host): block pool logic`. Desviación (03-12-2026): `workerContext()` exige una conversión planificada, así que `runBlockPool` llama a `plan()` primero y después arranca los workers; arrancar después cuesta milisegundos frente a la planificación.
 
 ### Task 10: Host integration, packaged build and browser check
 
