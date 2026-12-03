@@ -256,7 +256,7 @@ test("every_worker_dying_with_nothing_in_flight_falls_back_inline", async () => 
         worker.ready();
         worker.dispatch("error", { message: "died" });
     }
-    assert.deepEqual(await promise, { workersUsed: 2 });
+    assert.deepEqual(await promise, { workersUsed: 1 });
     assert.equal(converter.log.filter((entry) => entry === "stepInline").length, 4);
     assert.ok(!converter.log.some((entry) => entry.startsWith("nextJob")));
     assert.ok(spawned.every((worker) => worker.terminateCount === 1));

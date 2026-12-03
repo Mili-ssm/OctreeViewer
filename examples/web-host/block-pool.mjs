@@ -44,6 +44,7 @@ export async function runBlockPool({ converter, workers, spawn, wasmModule, maxB
     const timers = new Set();
     let finished = false;
     let peakReady = 0; // workers that became ready, even if some died later
+    let appliedFromWorkers = 0; // with none, the whole conversion ran inline: one worker used
 
     const terminateAll = () => {
         finished = true;
@@ -113,7 +114,9 @@ export async function runBlockPool({ converter, workers, spawn, wasmModule, maxB
         let lastYield = performance.now();
         for (;;) {
             if (signal?.aborted) throw abortError();
-            if (converter.stepInline() === "done") return { workersUsed: Math.max(1, peakReady) };
+            if (converter.stepInline() === "done") {
+                return { workersUsed: appliedFromWorkers > 0 ? Math.max(1, peakReady) : 1 };
+            }
             if (performance.now() - lastYield >= INLINE_YIELD_MS) {
                 await tick();
                 lastYield = performance.now();
@@ -158,6 +161,7 @@ export async function runBlockPool({ converter, workers, spawn, wasmModule, maxB
                         const job = jobs.get(cursor.index);
                         if (cursor.epoch !== epoch || !job?.bytes) break;
                         converter.applyResult(cursor.epoch, cursor.index, job.bytes);
+                        appliedFromWorkers += 1;
                         job.entry.jobs.delete(cursor.index);
                         jobs.delete(cursor.index);
                     }
