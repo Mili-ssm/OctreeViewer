@@ -98,7 +98,7 @@ y [0024](../adr/0024-hilos-wasm-opcionales-con-coop-coep.md).
   CLI pasa de 8 a los núcleos disponibles; el del wasm no cambia (test de bindings con `spatialWorkers: 4`).
 - [x] Tests de invariancia de bytes con W = 1, 2, 4, 8, 16 (unitarios, tarea 1a; en datos reales W = 1, 4, 8, 16); W = 1 dentro del 3 %; registro con la nueva curva
   ([CONVERSION_PARALELA_T1](../records/benchmarks/CONVERSION_PARALELA_T1_21-11-2026.md): W = 1 −1,2 %; SHA idéntica en todas las W).
-- [ ] **Criterio:** si Majadas con W = 8 no baja de 1,3× frente a W = 4, el límite son los escaneos de nivel 1 → tarea 2.
+- [x] **Criterio:** si Majadas con W = 8 no baja de 1,3× frente a W = 4, el límite son los escaneos de nivel 1 → tarea 2.
   Resultado medido: Majadas W = 8 frente a W = 4 es ×1,19 (< 1,3) → la tarea 2 es la siguiente.
 
 ### Task 2: Range partitioning of large inner nodes (spike first)
