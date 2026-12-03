@@ -2,7 +2,7 @@
 
 **Estado: medido.** Mide la primera condición de «Revisar si» del [ADR 0063](../../adr/0063-el-conversor-web-se-conduce-por-pasos.md): si el tiempo que se queda en el coordinador por bloque (leer el spool, copiar, escribir) es 2/3 o más del tiempo serie por bloque, ×1,5 en la fase de bloques es inalcanzable y no se construye el pool. Datos en bruto, scripts y parche de instrumentación en [`data/conversion-paralela-t4b-puerta-03-12-2026/`](data/conversion-paralela-t4b-puerta-03-12-2026/).
 
-**Conclusión:** la puerta pasa. El coordinador se queda con 0,77–0,80 s de 35,96 s, el 2,1–2,2 % (límite: 66,7 %). El 82,8 % de la fase es `encoder.prepare`, que es lo que la 4b reparte. La aceleración con N workers es **inferida**, no medida: la medirá el pool.
+**Conclusión:** la puerta pasa. El coordinador se queda con 0,80 s de 35,96 s, el 2,2 % con medianas (por ejecución, 0,72–0,84 s; límite: 66,7 %). El 82,8 % de la fase es `encoder.prepare`, que es lo que la 4b reparte. La aceleración con N workers es **inferida**, no medida: la medirá el pool.
 
 ## Condiciones
 
