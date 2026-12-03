@@ -99,11 +99,11 @@ Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución comp
 - Consumes: `FormatMetadata::{to_context_bytes, from_context_bytes}` (tarea 3).
 - Produces: `pub struct OwnedBlockEncoder` (posee `FormatMetadata`; `impl BlockEncoder` con `PreparedBlock = PreparedPointBlock`); `OwnedBlockEncoder::new(version: FormatVersion, metadata: FormatMetadata, options: FormatWriterOptions) -> Result<Self, FormatError>`; `pub fn context_bytes(&self, out: &mut Vec<u8>)` (cabecera `ENC1`: versión, opciones del escritor y los bytes de metadatos); `pub fn from_context_bytes(bytes: &[u8]) -> Result<Self, FormatError>`; `pub fn metadata(&self) -> &FormatMetadata`.
 
-- [ ] **Step 1:** test `an_encoder_rebuilt_from_its_context_prepares_identical_bytes`: para cada bloque de los cuatro datasets de la tarea 3, `to_bytes` del bloque preparado por `FormatBlockEncoder` y por un `OwnedBlockEncoder` reconstruido son iguales.
-- [ ] **Step 2:** test `malformed_encoder_context_is_an_error`.
-- [ ] **Step 3:** `cargo test -p viewer_format --profile fast --offline block_encoder_owned` → falla.
-- [ ] **Step 4:** implementar; ambos codificadores delegan en la misma función de preparación, sin duplicar lógica.
-- [ ] **Step 5:** repetir → pasa. Commit `feat(format): block encoder that owns its metadata and travels as bytes`.
+- [x] **Step 1:** test `an_encoder_rebuilt_from_its_context_prepares_identical_bytes`: para cada bloque de los cuatro datasets de la tarea 3, `to_bytes` del bloque preparado por `FormatBlockEncoder` y por un `OwnedBlockEncoder` reconstruido son iguales.
+- [x] **Step 2:** test `malformed_encoder_context_is_an_error`.
+- [x] **Step 3:** `cargo test -p viewer_format --profile fast --offline block_encoder_owned` → falla.
+- [x] **Step 4:** implementar; ambos codificadores delegan en la misma función de preparación, sin duplicar lógica.
+- [x] **Step 5:** repetir → pasa. Commit `feat(format): block encoder that owns its metadata and travels as bytes`.
 
 ### Task 5: Block job bytes and the worker-side prepare
 
