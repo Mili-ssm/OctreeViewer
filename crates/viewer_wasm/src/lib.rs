@@ -34,6 +34,8 @@ mod async_format_reader;
 #[cfg(target_arch = "wasm32")]
 mod bindings;
 #[cfg(target_arch = "wasm32")]
+mod block_worker;
+#[cfg(target_arch = "wasm32")]
 mod browser_io;
 #[cfg(target_arch = "wasm32")]
 mod core_convert;
@@ -51,5 +53,7 @@ pub use async_format_reader::{
 pub use bindings::WasmBlockRequestScheduler;
 #[cfg(target_arch = "wasm32")]
 pub use bindings::{WasmSceneBuilder, WasmVoxelViewer};
+#[cfg(target_arch = "wasm32")]
+pub use block_worker::WasmBlockWorker;
 #[cfg(target_arch = "wasm32")]
 pub use core_convert::WasmCoreConverter;

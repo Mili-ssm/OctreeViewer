@@ -69,7 +69,7 @@ globalThis.FileReaderSync = class {
   }
 };
 
-const { initSync, WasmCoreConverter, WasmAsyncFormatReader } = await import(pathToFileURL(join(pkg, "viewer_wasm.js")).href);
+const { initSync, WasmCoreConverter, WasmBlockWorker, WasmAsyncFormatReader } = await import(pathToFileURL(join(pkg, "viewer_wasm.js")).href);
 if (readdirSync(pkg).includes("snippets")) throw new Error("wasm-bindgen generated snippets");
 const wasmExports = initSync({ module: readFileSync(join(pkg, "viewer_wasm_bg.wasm")) });
 
@@ -127,7 +127,34 @@ function nativeConvert(name, input) {
 }
 
 // Runs one binding conversion; `outputQuota` and `zoneQuota` (bytes) make the fakes write short.
-function bindingConvert(name, input, { outputQuota = Infinity, zoneQuota = Infinity, removed = {} } = {}) {
+// Drives the stepped API the way the pool host does, with two block workers in this thread: jobs
+// go out up to the window, and results are delivered in plan order when the cursor asks for them.
+function steppedRun(converter, workerCount = 2) {
+  converter.plan();
+  const context = converter.workerContext();
+  const workers = Array.from({ length: workerCount }, () => new WasmBlockWorker(context));
+  const prepared = new Map();
+  for (;;) {
+    const step = converter.nextJob(workerCount, 64 * 1024 * 1024);
+    if (step.kind === "job") {
+      prepared.set(step.index, workers[step.index % workerCount].prepare(step.bytes));
+    } else if (step.kind === "wait") {
+      let delivered = 0;
+      for (let at = converter.cursor(); at && prepared.has(at.index); at = converter.cursor()) {
+        converter.applyResult(at.epoch, at.index, prepared.get(at.index));
+        prepared.delete(at.index);
+        delivered += 1;
+      }
+      if (delivered === 0) throw new Error("stepped run is stuck: waiting with nothing to deliver");
+    } else {
+      break;
+    }
+  }
+  for (const worker of workers) worker.free();
+  return converter.finish();
+}
+
+function bindingConvert(name, input, { outputQuota = Infinity, zoneQuota = Infinity, removed = {}, stepped = false } = {}) {
   const paths = [`${name}.oct`, `${name}.octattrs`].map((file) => join(workDir, file));
   const handles = [
     openFsSyncHandle(paths[0], { quotaBytes: outputQuota }),
@@ -151,7 +178,7 @@ function bindingConvert(name, input, { outputQuota = Infinity, zoneQuota = Infin
       undefined,
       createSpoolHost({ zones }),
     );
-    const summary = converter.convert();
+    const summary = stepped ? steppedRun(converter) : converter.convert();
     return { summary, oct: sha256(readFileSync(paths[0])), attrs: sha256(readFileSync(paths[1])) };
   } finally {
     converter?.free();
@@ -174,6 +201,17 @@ for (const { name, input } of cases) {
   const native = nativeConvert(name, input);
   const { summary, oct, attrs } = bindingConvert(name, input);
   const problems = [];
+  {
+    const pool = bindingConvert(`${name}-stepped`, input, { stepped: true });
+    if (pool.oct !== native.oct) problems.push("stepped oct differs");
+    if (pool.attrs !== native.attrs) problems.push("stepped octattrs differs");
+    if (pool.summary.blockCount !== summary.blockCount || pool.summary.pointCount !== summary.pointCount) {
+      problems.push("stepped summary differs");
+    }
+    if (!(pool.summary.spool.spilledBytes > 0) || pool.summary.spool.livePayloadBytes !== 0) {
+      problems.push("stepped spool stats are off");
+    }
+  }
   if (oct !== native.oct) problems.push("oct differs");
   if (attrs !== native.attrs) problems.push("octattrs differs");
   if (!(summary.spool.spilledBytes > 0)) problems.push("never spilled");
@@ -184,6 +222,58 @@ for (const { name, input } of cases) {
       `attrs=${attrs.slice(0, 12)}/${native.attrs.slice(0, 12)} spilled=${summary.spool.spilledBytes}B` +
       (problems.length ? ` (${problems.join(", ")})` : ""),
   );
+}
+
+// The stepped API refuses what the host must never send: bad numbers, calls in the wrong state and
+// malformed bytes are thrown JS errors (a panic would trap the instance), and the context and job
+// bytes it returns are owned copies that survive wasm memory growth.
+{
+  const fd = openSync(small, "r");
+  const handles = ["guard.oct", "guard.octattrs"].map((file) => openFsSyncHandle(join(workDir, file)));
+  const zones = Array.from({ length: ZONES }, (_, i) => openFsSyncHandle(join(workDir, `guard.zone${i}`)));
+  const make = (extra = {}) =>
+    new WasmCoreConverter(fdBlob(fd), handles[0], handles[1], { maxError: 0.01, spoolBudgetBytes: SPOOL_BUDGET_BYTES, ...extra }, undefined, createSpoolHost({ zones }));
+  const refuses = (call) => {
+    try {
+      call();
+    } catch (error) {
+      return error instanceof WebAssembly.RuntimeError ? "trapped" : String(error?.message ?? error);
+    }
+    return "";
+  };
+  const converter = make();
+  const early = ["workerContext", "cursor", "stepInline", "finish"].map((method) => [method, refuses(() => converter[method]())]);
+  early.push(["nextJob", refuses(() => converter.nextJob(1, 1024))], ["applyResult", refuses(() => converter.applyResult(0, 0, new Uint8Array(4)))], ["fail", refuses(() => converter.fail(0, 0))]);
+  report(early.every(([, message]) => message && message !== "trapped"), `stepped calls before plan() are thrown (${early.map(([m]) => m).join(", ")})`);
+  converter.plan();
+  report(refuses(() => converter.plan()) !== "", "plan() twice is thrown");
+  const bad = [[-1, 1024], [NaN, 1024], [1.5, 1024], [2 ** 40, 1024], [1, -1], [1, NaN], [1, 2.5], [1, Infinity]];
+  const bads = bad.map(([a, b]) => refuses(() => converter.nextJob(a, b)));
+  report(bads.every((message) => message && message !== "trapped"), "nextJob refuses negative, NaN, fractional and out-of-range windows");
+  report(["x", -1, 2.5, NaN, 2 ** 32].every((epoch) => refuses(() => make({ epoch })) !== ""), "constructor refuses a bad epoch");
+  const job = converter.nextJob(1, 64 * 1024 * 1024);
+  const context = converter.workerContext();
+  const cursor = converter.cursor();
+  report(job.kind === "job" && cursor.index === job.index && cursor.epoch === 0, "first nextJob gives job 0 of epoch 0 and the cursor points at it");
+  const malformed = [
+    ["applyResult with garbage", () => converter.applyResult(cursor.epoch, cursor.index, new Uint8Array([1, 2, 3]))],
+  ];
+  report(malformed.every(([, call]) => { const m = refuses(call); return m && m !== "trapped"; }), "applyResult with malformed bytes is thrown");
+  report(refuses(() => converter.nextJob(1, 1024)) !== "", "the conversion is dead after a rejected result");
+  for (const [label, bytes] of [["empty", new Uint8Array(0)], ["garbage", new Uint8Array(64).fill(7)], ["truncated", context.slice(0, context.length - 3)]]) {
+    const message = refuses(() => new WasmBlockWorker(bytes));
+    report(message && message !== "trapped", `WasmBlockWorker refuses a ${label} context`);
+  }
+  const worker = new WasmBlockWorker(context);
+  for (const [label, bytes] of [["empty", new Uint8Array(0)], ["garbage", new Uint8Array(64).fill(7)], ["truncated", job.bytes.slice(0, job.bytes.length - 3)]]) {
+    const message = refuses(() => worker.prepare(bytes));
+    report(message && message !== "trapped", `WasmBlockWorker.prepare refuses a ${label} job`);
+  }
+  report(Number.isInteger(worker.memoryBytes()) && worker.memoryBytes() === converter.memoryBytes() && worker.memoryBytes() === wasmExports.memory.buffer.byteLength, "memoryBytes is the wasm memory size on both classes");
+  worker.free();
+  converter.free();
+  closeSync(fd);
+  for (const handle of [...handles, ...zones]) handle.close();
 }
 
 // V8 fixes the format, row order, points per block and divisions, and `attrCodec` was removed
