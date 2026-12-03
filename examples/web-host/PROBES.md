@@ -48,7 +48,7 @@ Firefox was not run: Playwright 1.65.2 expects `firefox-1572`, which is not inst
 | 03-12-2026 | Chromium 159.0.8154.6 (headless, Playwright 1.65.2) | `b39acec544853f99898a4d8c29fb975daa1cd4578e4fd5142ddbf0e504f36af9` | HTTP and `file://`, 1 and 2 workers: identical `.oct` and `.octattrs` (`cae9edbb98ad143870e747c5327f4becfa5b4136b1e20d0e3206a7f2ab6cd90e`); 3 workers spawned with `blockWorkers` 2; cancel: `Conversion cancelled.`, no partials |
 | 03-12-2026 | Firefox | not run | Not run: the Firefox binary is missing (see the [nested worker probe](#nested-worker-probe)) |
 
-The probe found two defects in the Task 10a worker code, fixed with it: `block-worker.js` called `WasmBlockWorker.new(context)` but the binding is a constructor, and `converter-worker.js` declared a top-level `wasmModule` that the generated bindings also declare, which is a syntax error in the packaged single script.
+The probe found two defects in the Task 10 worker code, fixed with it: `block-worker.js` called `WasmBlockWorker.new(context)` but the binding is a constructor, and `converter-worker.js` declared a top-level `wasmModule` that the generated bindings also declare, which is a syntax error in the packaged single script.
 
 ## Reproduce a cache/camera diagnostic in Firefox
 

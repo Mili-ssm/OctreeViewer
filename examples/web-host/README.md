@@ -170,7 +170,8 @@ development `index.html` of this folder.
    quota can interrupt a conversion; incomplete temporaries are removed when the browser lets the
    handle close. If you close the tab abruptly, a temporary may remain in site storage.
    Under **Options**, **Block workers** (1 to 16, default 1) sets how many nested workers prepare
-   blocks in parallel; the browser probe checks the output is identical with 1 and 2 workers, and the
+   blocks in parallel (the effective count is limited by cores, RAM and whether `Worker` exists in the
+   worker scope; Firefox is not tested yet, see [PROBES.md](PROBES.md)); the browser probe checks the output is identical with 1 and 2 workers, and the
    result details show how many workers ran. The packaged `file://` build
    supports it too (the workers are Blob workers).
 3. This web path keeps XYZ, intensity, classification, returns, angle, user data, point source ID,
@@ -374,7 +375,7 @@ converter.dispose();
 
 | Item | Behaviour |
 | --- | --- |
-| Options | `converterOptions` (creation) or `convert(file, { options })` (per call): `maxError`, `maxMemoryMiB`, `spatialWorkers`, `ramBudget` (bytes, default 4 GB, capped at 8 GB; also bounds how many block workers fit), `blockWorkers` (whole number of 1 or more, default 1: the conversion is one call; above 1 a pool of nested block workers prepares blocks while the converter worker writes them in plan order, so the output is byte-identical; the count actually used is limited by `navigator.hardwareConcurrency - 1`, the RAM left after the spools and nested-worker support). V8 is the only format and fixes the format, row order, points per block (64000) and spatial divisions (2): `formatVersion`, `rowOrder`, `pointsPerBlock` and `spatialDivisions` are refused with `option NAME was removed: V8 is the only format and fixes it` |
+| Options | `converterOptions` (creation) or `convert(file, { options })` (per call): `maxError`, `maxMemoryMiB`, `spatialWorkers`, `ramBudget` (bytes, default 4 GB, capped at 8 GB; also bounds how many block workers fit), `blockWorkers` (whole number of 1 or more, default 1: the conversion is one call; above 1 a pool of nested block workers prepares blocks while the converter worker writes them in plan order, so the output is byte-identical; the count actually used is limited by `navigator.hardwareConcurrency - 1`, the RAM left after the spools, and whether `Worker` exists in the worker scope; Firefox is not tested yet, see [PROBES.md](PROBES.md)). V8 is the only format and fixes the format, row order, points per block (64000) and spatial divisions (2): `formatVersion`, `rowOrder`, `pointsPerBlock` and `spatialDivisions` are refused with `option NAME was removed: V8 is the only format and fixes it` |
 | `ready` | Promise that settles once stale partial files are deleted; `convert()` waits for it on its own, so awaiting it is optional |
 | Events | `on("progress" \| "status" \| "warning" \| "complete" \| "cancelled" \| "error", callback)` returns an unsubscribe function |
 | `warning` | Emitted when OPFS is unavailable (Chrome `file://`): the conversion runs RAM-only and is limited by `ramBudget`; serve the page over `http://localhost` for large files; also emitted when fewer block workers than `blockWorkers` can be used (it names both counts) |

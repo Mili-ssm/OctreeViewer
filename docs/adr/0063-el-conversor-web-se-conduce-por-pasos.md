@@ -51,3 +51,11 @@ Estado: Aceptada · Fecha: 03-12-2026 · Decide: propietario (aprobada el 03-12-
 
 ## Revisión 03-12-2026
 La primera condición de «Revisar si» está medida y no se da: el coordinador se queda con el 2,2 % del tiempo por bloque (límite 2/3) y las cuatro copias cuestan 0,05 ms por bloque frente a 9,1 ms ([registro](../records/benchmarks/CONVERSION_PARALELA_T4B_PUERTA_03-12-2026.md); Node V8, Belvedere, no Chrome). Con esa revisión la fase de bloques es el 22 % del total, no el 20 % del contexto.
+
+## Revisión 03-12-2026: precisiones de la implementación
+La implementación precisa tres decisiones sin cambiarlas.
+- **Decisión 1, `fallo`**: no lleva el error al núcleo. `fail(id)` valida el id (época y trabajo en vuelo) y cierra la conversión; el error se queda en el coordinador de JS (`fail` en [`stepped.rs`](../../crates/viewer_convert_core/src/stepped.rs)).
+- **Decisión 3, ventana**: admite un trabajo cuando no hay ninguno en vuelo; con trabajos en vuelo cuenta los bytes de entrada más los bytes lógicos de cada trabajo. El navegador usa una ventana mínima de 64 MiB y 256 MiB provisionales por worker hasta que la Task 12 del plan mida el pico ([`block-pool.mjs`](../../examples/web-host/block-pool.mjs), [`converter-worker.js`](../../examples/web-host/converter-worker.js)).
+- **Orden de arranque**: el pool llama a `plan()` antes de arrancar los workers, porque el contexto del worker necesita una conversión planificada (desviación anotada en la Task 9 del plan).
+
+La cifra del 20 % de «Consecuencias» la sustituye el 22 % de la revisión anterior.
