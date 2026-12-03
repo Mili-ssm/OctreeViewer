@@ -1,6 +1,6 @@
 # Conversión paralela, tarea 4b: pool de workers para la preparación de bloques (plan de implementación)
 
-Estado: propuesto · 03-12-2026 · pendiente de confirmación del propietario; detalla la tarea 4b del [plan de conversión paralela](conversion-paralela.md); pre-mortem hecho (enmiendas incorporadas)
+Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución completa, tarea a tarea); detalla la tarea 4b del [plan de conversión paralela](conversion-paralela.md); pre-mortem hecho (enmiendas incorporadas)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:subagent-driven-development to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
