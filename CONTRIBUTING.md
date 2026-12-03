@@ -14,7 +14,7 @@ características inestables se adoptan solo con evidencia de benchmark.
 scripts/check.sh
 ```
 
-Es el único punto de entrada (25 pasos con el dataset de Belvedere y fuzz; menos sin ellos): tests y clippy con features por defecto y con
+Es el único punto de entrada (el resumen final lista cada paso con `ok` o `skip`; los pasos que dependen de Belvedere o del fuzz se omiten sin ellos): tests y clippy con features por defecto y con
 `--all-features`, clippy `wasm32`, el núcleo `viewer_convert_core` para wasm32 (`cargo check`, clippy y `cargo tree` sin `laz-parallel`/`rayon`/`ctrlc`; alias `cargo check-core-web`), paridad wasm32/nativo bajo Node de bloques (`format parity wasm32`, y `format parity real blocks` si existe Belvedere) y de la conversión completa (`convert parity wasm32`, `tools/convert_parity`), `cargo doc` con `-D warnings`, `fmt`, tests Node, tres suites
 Python, comprobación de enlaces (`scripts/check_docs_links.py`, excepciones en
 `scripts/docs-links-allowlist.txt`), índices y líneas `Estado:` de ADR y planes (`scripts/check_docs_index.py`), organización del código (`scripts/check_layout.py`), literales de versión (`scripts/check_version_literals.sh`) y
@@ -24,10 +24,10 @@ Python, comprobación de enlaces (`scripts/check_docs_links.py`, excepciones en
 solo en local. No se añaden workflows de GitHub Actions; Actions solo ejecuta el despliegue gestionado de
 GitHub Pages de la demo (acciones de GitHub, gratis en un repositorio público; [ADR 0045](docs/adr/0045-demo-experimental-publica-antes-de-la-1-0.md)).
 
-`convert parity bindings` ejecuta los bindings reales de `viewer_wasm` (`wasm-bindgen`) en Node contra el CLI; se omite solo si la versión del CLI `wasm-bindgen` difiere de `Cargo.lock` o con `CHECK_WASM_BINDINGS=0`.
+Los recursos ausentes y sus variables de exclusión están en [Tests](#tests).
 
-No cubre: pruebas GPU ignoradas (requieren adaptador o Vulkan por software), probes de navegador
-(`*.browser.mjs`, requieren bindings recientes y orquestación) ni presentación visual. Para cambios en el host web, comprobar además con
+No cubre: GPU real (el gate solo exige un adaptador, también software), probes de navegador
+([PROBES.md](examples/web-host/PROBES.md)) ni presentación visual. Para cambios en el host web, comprobar además con
 Playwright los flujos afectados, consola y escritorio/móvil. Readback nativo no es evidencia de
 presentación en todos los navegadores. Borrar de `target/` conversiones y temporales que ya no
 hagan falta; conservar informes y muestras que documenten resultados.
@@ -35,10 +35,53 @@ hagan falta; conservar informes y muestras que documenten resultados.
 ### Fuzzing (opcional)
 
 Objetivos `cargo-fuzz` para el lector de formato y el preflight LAS/LAZ; no se ejecutan en
-`scripts/check.sh` ni en CI, pero `check.sh` sí comprueba que el crate compila y está formateado
-(`cargo check`/`cargo fmt --check` sobre `fuzz/`). `FUZZ_CHECK=0 scripts/check.sh` omite esos dos
-pasos cuando no hay nightly o toolchain C++ para compilar `libfuzzer-sys`. Uso y gestión de
-crashes: [fuzz/README.md](fuzz/README.md).
+`scripts/check.sh` ni en CI, pero `check.sh` sí comprueba que el crate compila, está formateado
+y reproduce sus semillas ([Tests](#tests)). Uso y gestión de crashes: [fuzz/README.md](fuzz/README.md).
+
+## Tests
+
+Cada nivel responde a una pregunta distinta; durante una edición se ejecuta solo el más estrecho que la cubre
+y `scripts/check.sh` cierra antes de un push. Los comandos usan `--profile fast` (hereda de `dev`, sin información de depuración); las duraciones de la auditoría se midieron con el perfil `dev` completo (debug) y features por defecto
+(28-11-2026, esta máquina; [auditoría](docs/records/benchmarks/AUDITORIA_TESTS_28-11-2026.md)): sirven de orden de magnitud, no se trasladan.
+
+| Nivel | Comando | Alcance | Duración | Requisitos |
+| --- | --- | --- | --- | --- |
+| Edición | `cargo test -p <crate> --lib --profile fast --offline <filtro>` | Tests unitarios de un crate, filtrados por nombre | segundos (los crates grandes: `viewer_wasm` lib 169 s, `viewer_render_wgpu` lib 100 s, `viewer_convert` lib 76 s, sin filtro) | Adaptador GPU para los tests con `adapter` en su ruta |
+| Integración por crate | `cargo test -p <crate> --test <binario> --profile fast --offline` | Un binario de `crates/<crate>/tests/` por área (`viewer_format`, `viewer_core`; los demás crates solo tienen tests unitarios en `src/`) | segundos a minutos | Datos de prueba según el binario, ver la tabla de exclusiones |
+| Workspace | `cargo test --workspace --offline` | Todo lo anterior | 6 min 58 s | Los de arriba |
+| Gate completo | `scripts/check.sh` | Tests y clippy (nativo, `--all-features`, wasm32), paridades wasm32/nativo, docs, enlaces, índices, layout | minutos: ejecutar en segundo plano | Toolchain wasm32, `wasm-bindgen` CLI, Node, Python 3, adaptador GPU; los pasos de fuzz exigen nightly y toolchain C++ (o `FUZZ_CHECK=0`) |
+| Node | `node --test examples/web-host/tests/*.test.mjs` | Host web: protocolo, workers, métricas, conversor | 7 s | Node |
+| Python | `python3 -m unittest discover -s <carpeta> -p 'test_*.py'` con `examples/web-host/tests`, `crates/viewer_convert/benchmarks` y `scripts/tests` | Empaquetado local, agregación de benchmarks, scripts del repositorio | segundos | Python 3 |
+| Replay de fuzz | `cargo test --manifest-path fuzz/Cargo.toml --offline --release --tests` | Semillas versionadas y `fuzz/regressions/` contra los objetivos ([fuzz/README.md](fuzz/README.md)) | ver `check.sh` | Toolchain C++ para `libfuzzer-sys` |
+| GPU | `cargo test --workspace --offline -- --skip adapter` excluye el grupo; sin `--skip`, se ejecuta | Tests que crean un dispositivo `wgpu`: llevan `adapter` en su ruta y fallan sin adaptador (vale uno software, p. ej. llvmpipe). Los tests de `hzb` necesitan un adaptador software | dentro del workspace | `REQUIRE_REAL_GPU=1` hace obligatorios los tests que solo valen con GPU real; sin ella imprimen `skipped` y pasan en un adaptador software |
+| Probes de navegador | Por probe, en [PROBES.md](examples/web-host/PROBES.md) | Flujos y GPU en navegador real | manual | Chrome o Firefox con WebGPU, bindings recientes |
+
+### Tests ignorados
+
+`#[ignore]` marca tests que el gate no ejecuta; el motivo está en el atributo (`grep -rn '#\[ignore' crates tools`). El motivo dice qué necesita el test (datos, medición, un arreglo pendiente). Comando genérico: `cargo test -p <crate> --profile fast --offline -- --ignored <nombre>`, más la variable de entorno que nombre el motivo o la tabla de [Datos de prueba](#datos-de-prueba); algunos motivos añaden el comando o `--profile perf`.
+
+| Grupo | Dónde | Cómo ejecutarlo |
+| --- | --- | --- |
+| Datos reales | `viewer_wasm` (`real_*`), `viewer_format`, `viewer_convert`, `laz_chunk_probe` | Con `--profile perf` o `fast` según el motivo del test; necesitan los datasets de [Datos de prueba](#datos-de-prueba) |
+| Bench | `viewer_wasm` (`cells_stream_tests/bench.rs`), `viewer_format`, `viewer_core` (`lod/golden.rs`) | `-- --ignored --nocapture`; mediciones para su revisión y perfil, no para el gate |
+| Diagnóstico | `viewer_wasm` (`cells_stream_tests/diagnostics.rs`), `viewer_render_wgpu` (`camera/t4_diagnosis.rs`) | `-- --ignored --nocapture`; imprimen, no afirman |
+| Issue #114 | `viewer_convert` (`lib_tests/conversion.rs`, `planner.rs`, `workers.rs`, `spool_lifecycle.rs`), `viewer_convert_core` (`range_tests.rs`) | `-- --ignored`; fallan hasta que se arregle #114 (puntos coincidentes en el índice V8 paginado) |
+
+### Datos de prueba
+
+Un recurso ausente hace fallar, salvo una variable de exclusión explícita por recurso que el resumen de `check.sh` muestra como `skip`:
+
+| Variable | Recurso | Efecto |
+| --- | --- | --- |
+| `R3_SKIP_REAL_DATA=1` | Datos de render (`RENDER_DATA_DIR`, por defecto `target/render-data`) | Los tests de datos reales de `viewer_wasm` imprimen `SKIP` y pasan; sin la variable, un fichero ausente los hace fallar |
+| `CHECK_WASM_BINDINGS=0` | CLI `wasm-bindgen`, que debe coincidir con la versión de `Cargo.lock` (ausente o distinta falla y el mensaje da ambas) | Omite `convert parity bindings` |
+| `CHECK_REAL_BLOCKS=0` | LAZ de Belvedere (`FORMAT_PARITY_REAL_INPUT`, por defecto `data/datasets/belv_2009_digital-aerial_pcd_copc.laz`; solo cambia la ruta, si falta falla) | Omite `format parity real blocks` |
+| `SKIP_AUTZEN_DATA=1` | Ficheros Autzen de `las-0.11.2` en el registro de cargo | Omite los casos Autzen de `laz_chunk_probe` y de `convert_parity/run.mjs`; el resumen muestra `skip autzen data` |
+| `FUZZ_CHECK=0` | Toolchain del fuzz (nightly y C++) | Omite `fuzz fmt`, `fuzz check` y `fuzz corpus replay` |
+
+Los tests `#[ignore]` leen además estas variables de entorno (no afectan al gate): `BELVEDERE_OCT` (`camera/t4_diagnosis.rs`), `LAS_REAL_FILES` (`lib_tests/conversion.rs`), `TWIN_POSES` y `TWIN_LATTICE_PX` (`cells_stream_tests/diagnostics.rs`), `P4_DUMP` (`cells_stream_tests/colour.rs`), `VIEWER_ATTRIBUTE_PROFILE_PATH` y `VIEWER_ATTRIBUTE_PROFILE_BLOCKS` (`attribute_codec_tests.rs`), `GOLDEN_DUMP` (`viewer_core` `lod/golden.rs`).
+
+`CHECK_ONLY=bindings` o `CHECK_ONLY=real-blocks` con `scripts/check.sh` ejecuta solo esa decisión; cualquier otro valor falla con `unknown CHECK_ONLY value`.
 
 ## Features Cargo
 
@@ -79,6 +122,11 @@ Fuente única de las reglas.
 - **Organización por componente**: fichero padre `x.rs` + carpeta `x/` (no `x/mod.rs` en código nuevo); tests en hermanos `x_tests.rs`
   con `#[path]`; un prefijo repetido en una carpeta plana pide una subcarpeta. `scripts/check_layout.py` vigila los `#[path]`,
   los prefijos ya retirados, que la política de CPU de `cells/` no use la GPU, que `pipeline` del núcleo de conversión no dependa de `spatial` y las aristas entre crates.
+- **Sin interruptores de test en producción**: el código nuevo no añade ramas de comportamiento
+  `#[cfg(test)]` al código de producción (solo accesores y contadores de diagnóstico); un fixture que necesita
+  otro comportamiento cambia sus datos (p. ej. coloca las páginas falsas donde están los datos, no desactiva el
+  tope por datos). Excepción vigente: `Judge::PerOctant` en `cells/pool/hold.rs`, oráculo antiguo que comparan
+  los tests y cuyo borrado ya está planificado.
 - **Fechas** `dd-mm-aaaa`; documentación en español salvo `README.md`, `SECURITY.md` y `examples/web-host/README.md` y `PROBES.md` (inglés).
 - **Decisiones**: las de diseño duraderas se registran en [docs/adr/](docs/adr/README.md); una aceptada se sustituye con un ADR nuevo, no se edita.
 - **Un hecho, un documento**: el resto enlaza; dónde va cada tipo de documento, en el

@@ -75,7 +75,7 @@ print(m["identity"](Path("/proc") / sys.argv[2])[1])
     save("root", { pid: rootPid, starttime });
     context = (await send("browsingContext.getTree", {})).contexts[0].context;
     await send("browsingContext.setViewport", { context, viewport: { width: 1280, height: 900 }, devicePixelRatio: 1 });
-    const url = new URL("http://127.0.0.1:8767/examples/web-host/tests/surface-memory.html");
+    const url = new URL("http://127.0.0.1:8767/examples/web-host/tests/browser/surface-memory.html");
     url.search = new URLSearchParams({ width, height, frames, mode }).toString();
     await send("browsingContext.navigate", { context, url: url.href, wait: "complete" });
     let result;

@@ -47,13 +47,11 @@ impl Rig {
         budget_pages: u64,
         delay: u64,
     ) -> Self {
-        let mut pool = CellPool::new(PoolConfig {
+        let pool = CellPool::new(PoolConfig {
             capacity_pages,
             upload_budget_bytes: budget_pages * POOL_PAGE_BYTES,
             ..PoolConfig::default()
         });
-        // The fake pages sit at the grid corner: the tests that need the cap say so.
-        pool.uncapped_wish = true;
         Self {
             pool,
             gpu: FakeGpu::default(),
@@ -99,7 +97,8 @@ impl Rig {
                 continue;
             }
             let pages = self.pages(key);
-            self.pool.offer(key, fake_level(key, pages));
+            self.pool
+                .offer(key, fake_level_in(key, pages, self.nodes[&key.node].bounds));
         }
         let before = self.stepping_before();
         let nodes = &self.nodes;

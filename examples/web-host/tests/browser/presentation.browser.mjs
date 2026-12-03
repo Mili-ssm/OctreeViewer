@@ -49,12 +49,12 @@ function checkResourceStats(gpu, width, height) {
 }
 
 async function viewerProbe(canvas) {
-    const { default: init, WasmVoxelViewer } = await import("../../../pkg/viewer_wasm.js");
+    const { default: init, WasmVoxelViewer } = await import("../../../../pkg/viewer_wasm.js");
     await init();
     const viewer = await WasmVoxelViewer.createOffscreen(canvas, 0.6);
     self.probeResources = viewer;
-    const coordinates = await fetch(new URL("../sample-small.oct", import.meta.url)).then(response => response.blob());
-    const attributes = await fetch(new URL("../sample-small.octattrs", import.meta.url)).then(response => response.blob());
+    const coordinates = await fetch(new URL("../../sample-small.oct", import.meta.url)).then(response => response.blob());
+    const attributes = await fetch(new URL("../../sample-small.octattrs", import.meta.url)).then(response => response.blob());
     viewer.openFormatDataset(coordinates, 256 * 1024 * 1024, attributes);
     viewer.fitScene();
     let lod;

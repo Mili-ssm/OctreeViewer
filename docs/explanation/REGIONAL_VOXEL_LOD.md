@@ -78,7 +78,7 @@ bindings y paquete local. Los tests del host sin cambios conservan la validació
 [migración anterior](../records/archive/RENDERER_DEPENDENCIES.md); esta entrega añade comprobación de sintaxis del
 nuevo probe, sin atribuirle una nueva pasada de todas las suites JS/Python.
 
-[Probe WebGPU](../../examples/web-host/tests/lod-regions.browser.mjs), ejecutado con Playwright MCP:
+[Probe WebGPU](../../examples/web-host/tests/browser/lod-regions.browser.mjs), ejecutado con Playwright MCP:
 parent fallback y tres vóxeles en el corte mixto, reconstrucción tras resize, llegada del hijo,
 cuatro vóxeles y cobertura completa. La cámara explícita permite comprobar la rama fina incluso
 cuando el escalonado sigue en 16 px esperando bloques. Tras llegar el hijo se invalida la cámara
@@ -267,7 +267,7 @@ se pausa hasta que otro objetivo ya residente cierre la transición o se reinici
 Additive conserva sus
 contribuciones anteriores; no interpreta un padre como reemplazo semántico de sus hijos.
 
-Las regresiones de `crates/viewer_core/tests/lod_transition.rs` cubren el cambio de región con
+Las regresiones de `crates/viewer_core/tests/lod/transition.rs` cubren el cambio de región con
 carga pendiente, la retirada del corte anterior al completar el objetivo y el rechazo de una
 inserción que excedería el presupuesto. Pasan las 13 pruebas de esa suite, las 14 pruebas
 `voxel_regions` y 34 pruebas WASM (una microprueba queda ignorada). Clippy pasa para los tres

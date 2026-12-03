@@ -4,6 +4,27 @@ Browser probes and measurement procedures split from the [web-host README](READM
 
 The probes, the RED-REF server and the spike live in `probes/`; commands run from the repository root and keep the `examples/web-host/probes/` prefix.
 
+## Browser probes in `tests/browser/`
+
+Manual probes, not run by `scripts/check.sh` (the Node tests in `tests/` are). Serve the repository root over HTTP (`python3 -m http.server 8767 --bind 127.0.0.1`) after rebuilding the bindings into `pkg/`; the imports resolve `../../../../pkg/viewer_wasm.js` and the fixtures `../../sample-small.oct`. "Worker probe" means: create the file as a module Worker (`new Worker(url, { type: "module" })`), post one message (`{}` unless noted) and wait for `type === "probeResult"`.
+
+| File | Checks | How to run |
+| --- | --- | --- |
+| `async-format-reader.browser.mjs` | Asynchronous Blob reader ranges, quota and retry | Worker probe ([details](#asynchronous-blob-range-probe)) |
+| `lod-attributes.browser.mjs` | Typed intensity/classification selection on `sample-small` | Worker probe; WebGPU adapter |
+| `lod-budget-fallback.browser.mjs` | Coarse fallback stays visible when fine construction fails | Worker probe; WebGPU adapter |
+| `lod-regions.browser.mjs` | Regional replacement of parent by detailed children | Worker probe ([details](#regional-replacement-regression)); WebGPU adapter |
+| `lod-reuse.browser.mjs` | Dedicated-worker dataset and GPU resource reuse | Worker probe; WebGPU adapter |
+| `lod-session.browser.mjs` | Dataset ownership and atomic replacement | Worker probe; WebGPU adapter |
+| `presentation.browser.mjs` + `presentation.html` | Independent WebGPU clear/readback versus the real scene, picking | Open `tests/browser/presentation.html`; read `window.presentationResults` |
+| `progress.browser.mjs` | Host DOM/export on progress-only updates (no GPU) | Playwright `browser_run_code_unsafe` with `filename` ([details](#progress-statistics-regression)) |
+| `r3-fixtures.browser.mjs` | Relative depths of the three R3 fixtures (no GPU) | Build `target/r3-fixtures/pkg` as in the file header, import the module and call `probe()` |
+| `reference-spacing.browser.mjs` | Paged viewer reference spacing before and after a graft | Procedure in the file header (`target/reference-spacing/pkg`); call `probe(blob, 0.03125, '1')` |
+| `storage-format.browser.mjs` | V8 Blob open, companion identity, rejection of retired formats | Worker probe ([details](#v8-storage-contract-probe)) |
+| `surface-memory.browser.mjs` + `surface-memory.html` | Clear-only frames to isolate surface presentation memory | Open `tests/browser/surface-memory.html?width=1280&height=720&frames=300` ([details](#isolate-surface-presentation-memory)) |
+
+The throwaway cube-pool spike (`probes/spike-cube-pool-synthetic.mjs`, Node) lives in `probes/`: `node examples/web-host/probes/spike-cube-pool-synthetic.mjs [OUT_DIR]`.
+
 ## Reproduce a cache/camera diagnostic in Firefox
 
 From the repository root, rebuild the release WASM and bindings as above, serve the repository
@@ -106,14 +127,14 @@ takes a file, not the built-in demo sample. Its final `gate`/`parity` summary is
 LOD progress messages carry GPU/viewer counters from the same worker state; the host refreshes
 both the panel and benchmark GPU snapshot without waiting for every-thirtieth-frame statistics.
 Progress messages do not count as frame replies. Serve the repository on port 8767 and run
-`tests/progress.browser.mjs` via Playwright MCP `browser_run_code_unsafe`'s `filename` argument.
+`tests/browser/progress.browser.mjs` via Playwright MCP `browser_run_code_unsafe`'s `filename` argument.
 It exercises the real host DOM/export with a deterministic Worker in desktop/mobile viewports,
 with HTTP caching disabled. It does not exercise WebGPU rendering. Actual Firefox load/camera
 validation and prior stale-panel captures are recorded in the web benchmark document.
 
 ### Isolate surface presentation memory
 
-Open `tests/surface-memory.html?width=1280&height=720&frames=300` over HTTP; repeat with
+Open `tests/browser/surface-memory.html?width=1280&height=720&frames=300` over HTTP; repeat with
 640×360 in a fresh browser profile. This independent worker submits clear-only frames with
 no WASM/dataset and leaves the device/context alive afterwards. `window.surfaceMemoryResults`
 reports drawing/CSS sizes, submitted count and `idle` after queue completion. Capture parent
@@ -220,7 +241,7 @@ joint RSS/PSS/GPU peak.
 
 ### V8 storage contract probe
 
-With fresh bindings, run `tests/storage-format.browser.mjs` as a module Worker and wait for
+With fresh bindings, run `tests/browser/storage-format.browser.mjs` as a module Worker and wait for
 `type === "probeResult"`, ignoring read-progress messages. It checks Blob opening with/without
 the companion and explicit rejection of provisional files, retired formats (reconvert message) and an
 incorrect companion. It needs no GPU adapter. Recorded native/OPFS/browser evidence and the
@@ -228,7 +249,7 @@ remaining presentation limitation are in [storage benchmarks](../../docs/records
 
 ### Asynchronous Blob range probe
 
-With fresh bindings, run `tests/async-format-reader.browser.mjs` as a module Worker and wait for
+With fresh bindings, run `tests/browser/async-format-reader.browser.mjs` as a module Worker and wait for
 `type === "probeResult"`. Against `sample-small.oct` (V8) it checks bounded metadata ranges,
 asynchronous `Blob.arrayBuffer()` payload reads, XYZ/RGB and typed U16 materialization, companion
 identity and CRC rejection without a full-file read, plus shared read quota, concurrent calls
@@ -253,7 +274,7 @@ inventory and pending work, use the [project README](../../docs/estado.md#priori
 
 ### Regional Replacement regression
 
-With fresh bindings, run `tests/lod-regions.browser.mjs` as a module worker and wait for
+With fresh bindings, run `tests/browser/lod-regions.browser.mjs` as a module worker and wait for
 `type === "probeResult"`. It requires WebGPU enabled and a usable adapter. It checks a resident
 parent fallback with an independently detailed sibling, resize rebuilding and child replacement.
 The [regional LOD report](../../docs/explanation/REGIONAL_VOXEL_LOD.md) records the software adapter, native

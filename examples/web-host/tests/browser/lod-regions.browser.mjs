@@ -1,5 +1,5 @@
 // Dedicated-worker regression: a resident coarse branch does not cap a fine sibling globally.
-import init, { WasmVoxelViewer } from "../../../pkg/viewer_wasm.js";
+import init, { WasmVoxelViewer } from "../../../../pkg/viewer_wasm.js";
 
 function assert(condition, message) {
     if (!condition) throw new Error(message);

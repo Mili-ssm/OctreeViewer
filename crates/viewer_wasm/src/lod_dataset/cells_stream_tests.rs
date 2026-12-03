@@ -1,13 +1,11 @@
 //! R3 Task 9b2a: the px ladder of the cells path, streamed block by block (R3-Q19), with a
 //! strict recording `CellTarget` and a cell-level coverage oracle. The real-data tests need
 //! `belvedere-v8.oct` in `RENDER_DATA_DIR` (default `target/render-data`, see
-//! `cells_tests::render_data_dir`) and skip with a message without it, unless
-//! `R3_REQUIRE_REAL_DATA=1` makes the missing file a failure.
+//! `cells_tests::render_data_dir`) and fail without it, unless `R3_SKIP_REAL_DATA=1` turns the
+//! missing file into a printed `SKIP`.
 
 use super::cells::MAX_CELL_CUT_GAP;
-use super::cells_tests::{
-    SIDE, driver_for, node_block, octree_dataset, octree_nodes, render_data_dir,
-};
+use super::cells_tests::{SIDE, driver_for, node_block, octree_dataset, octree_nodes, real_path};
 use super::*;
 use crate::lod_driver::{CellStep, update_cells_staged};
 use std::fmt::Write as _;
@@ -1456,24 +1454,6 @@ struct Real {
     origin: [f64; 3],
     /// The unloaded anchors of the root page.
     anchor_ids: Vec<NodeId>,
-}
-
-fn real_path(name: &str) -> Option<std::path::PathBuf> {
-    let path = render_data_dir().join(name);
-    if path.exists() {
-        Some(path)
-    } else {
-        assert!(
-            std::env::var("R3_REQUIRE_REAL_DATA").as_deref() != Ok("1"),
-            "R3_REQUIRE_REAL_DATA=1 but {} is missing",
-            path.display()
-        );
-        println!(
-            "SKIP: {} is missing (real-data test not run)",
-            path.display()
-        );
-        None
-    }
 }
 
 mod bench;

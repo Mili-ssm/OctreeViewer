@@ -1,10 +1,8 @@
 //! `v8.1-pre`: blocks of nodes with children store only the columns of the file's LOD set.
 
-mod common;
-
 use std::io::Cursor;
 
-use common::{repair_index_and_footer, root_origin};
+use crate::common::{repair_index_and_footer, root_origin};
 use viewer_core::{
     AttributeColumn, AttributeDataType, AttributeDescriptor, AttributeValues, BlockId, ColorRgb,
     CoordinateFrame, DatasetMetadata, NodeId, SpatialHierarchy, SpatialNode,

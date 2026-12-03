@@ -16,7 +16,7 @@ self.onmessage = async ({ data }) => {
         if (data.type === "init") {
             if (data.mode === "viewer" || data.mode === "orbit") {
                 orbit = data.mode === "orbit";
-                const { default: init, WasmVoxelViewer } = await import("../../../pkg/viewer_wasm.js");
+                const { default: init, WasmVoxelViewer } = await import("../../../../pkg/viewer_wasm.js");
                 await init();
                 // wgpu 24 web queue completion is unimplemented. Capture the actual browser
                 // device only in this diagnostic, then restore the prototype immediately.
@@ -32,8 +32,8 @@ self.onmessage = async ({ data }) => {
                 }
                 if (!device) throw new Error("Browser device capture failed");
                 watchDevice();
-                const coordinates = await fetch(new URL("../sample-small.oct", import.meta.url)).then(response => response.blob());
-                const attributes = await fetch(new URL("../sample-small.octattrs", import.meta.url)).then(response => response.blob());
+                const coordinates = await fetch(new URL("../../sample-small.oct", import.meta.url)).then(response => response.blob());
+                const attributes = await fetch(new URL("../../sample-small.octattrs", import.meta.url)).then(response => response.blob());
                 viewer.openFormatDataset(coordinates, 256 * 1024 * 1024, attributes);
                 viewer.fitScene();
                 let lod;

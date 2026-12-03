@@ -85,9 +85,14 @@ const settledNow = (lod, poseApplied = true) => poseApplied
     && lod.cutApply === "applied" && lod.cutDigestAtRest != null;
 const reachedNow = (lod, poseApplied = true) => settledNow(lod, poseApplied)
     && lod.poolNodesWithoutLevel === 0 && lod.poolCoarsened === 0 && lod.cpuCoarsened === 0 && lod.gpuCoarsened === 0 && lod.poolStages === 0;
-const statsOf = lod => Object.fromEntries(["cutApply", "cutDigestAtRest", "cellsBusy", "viewEpoch", "cutEpochSent", "cutEpochApplied",
-    "poolStages", "poolNodesWithoutLevel", "poolCoarsened", "cpuCoarsened", "gpuCoarsened", "gpuPoolPages", "poolCapacityPages", "poolOverflow", "poolDescendantTooFine", "poolResidentPages",
-    "cellsForgottenTotal", "cellCpuBytes", "wasmLinearMemoryBytes", "cellPath"].map(key => [key, lod?.[key] ?? null]));
+// Every cell stats key (shared contract with the Rust side) plus the planner's own counters.
+const CELL_STATS_KEYS = JSON.parse(fs.readFileSync(new URL("../../../crates/viewer_wasm/cell-stats-keys.json", import.meta.url), "utf8")).map(({ key }) => key);
+// A contract key missing from a present `lod` is drift: collected here and failed by the caller, not read as null.
+const missingStatsKeys = new Set();
+const statsOf = lod => Object.fromEntries([...CELL_STATS_KEYS, "cpuCoarsened", "gpuCoarsened", "gpuPoolPages"].map(key => {
+    if (lod && Object.keys(lod).length && CELL_STATS_KEYS.includes(key) && !(key in lod)) missingStatsKeys.add(key);
+    return [key, lod?.[key] ?? null];
+}));
 
 // The whole LOD object for diagnosis, with arrays reduced to their length.
 const rawOf = lod => Object.fromEntries(Object.entries(lod ?? {}).map(([key, value]) =>
@@ -243,6 +248,10 @@ try {
     await instance.close().catch(() => {});
 }
 report.gttPeakDeltaBytes = delta(gttPeak);
+if (missingStatsKeys.size) {
+    console.error(`cell stats keys missing from the stats (drift from cell-stats-keys.json): ${[...missingStatsKeys].join(", ")}`);
+    process.exitCode = 1;
+}
 if (report.error || report.poses.length < poseNames.length || report.poses.some(p => !p.reached && !p.settled)) process.exitCode = 1;
 fs.mkdirSync(path.dirname(path.resolve(output)), { recursive: true });
 fs.writeFileSync(output, JSON.stringify(report, null, 2) + "\n");

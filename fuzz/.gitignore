@@ -6,3 +6,4 @@ corpus/*/*
 !corpus/*/seed-las-*
 !corpus/*/seed-laz-*
 !corpus/*/seed-sample*
+# regressions/<target>/ is tracked in full: inputs that once broke a reader (replayed by tests/corpus_replay.rs).

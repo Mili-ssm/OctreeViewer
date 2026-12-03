@@ -1,11 +1,9 @@
 //! `v8.1-pre`: leaf blocks do not store the display colour; the reader derives it (`>> 8`) from the
 //! column the header names, and the writer refuses a leaf whose colour is not that derivation.
 
-mod common;
-
 use std::io::Cursor;
 
-use common::{repair_index_and_footer, root_origin};
+use crate::common::{repair_index_and_footer, root_origin};
 use viewer_core::{
     AttributeColumn, AttributeDataType, AttributeDescriptor, AttributeValues, BlockId, ColorRgb,
     CoordinateFrame, DatasetMetadata, DatasetSource, NodeId, SpatialHierarchy, SpatialNode,

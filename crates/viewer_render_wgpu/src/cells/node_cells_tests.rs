@@ -528,6 +528,7 @@ fn absolute_depth_above_24_and_subregions() {
             std::slice::from_ref(&block),
         )
         .unwrap();
+    assert!(!cells.levels.is_empty());
     assert!(cells.levels.iter().all(|level| level.depth > 24));
     let result = PointNodeCellSource::default().node_cells(
         &grid(),
@@ -537,7 +538,27 @@ fn absolute_depth_above_24_and_subregions() {
         true,
         &[block],
     );
-    assert!(result.is_ok());
+    let built = result.unwrap();
+    // The values below characterize the current output of the subregion path, not a stated
+    // spec. The first level is 3 because a node's first level is its representative depth,
+    // `node_depth + 3` (node_cells.rs, `representative_depth`), and this node is the root.
+    // The invariant that holds regardless: the single input point is counted exactly once.
+    assert_eq!(built.buildable, (3, 63));
+    let levels: Vec<_> = built
+        .levels
+        .iter()
+        .map(|level| (level.depth, level.cells.len()))
+        .collect();
+    assert_eq!(levels, [(3, 1)]);
+    assert_eq!(built.levels[0].cells[0].count, 1);
+    assert_eq!(
+        built.levels[0]
+            .cells
+            .iter()
+            .map(|cell| u64::from(cell.count))
+            .sum::<u64>(),
+        1
+    );
 }
 
 #[test]

@@ -4,8 +4,8 @@
 //! At rest the applied cut must be the one the in-process path reaches (`cutDigestAtRest`).
 //! Real-data tests (`real_sim_*`, minutes each, so `#[ignore]`) need
 //! `belvedere-v8.oct` in `RENDER_DATA_DIR` (default `target/render-data`); run them with
-//! `R3_REQUIRE_REAL_DATA=1 cargo test -p viewer_wasm --offline --profile perf -- --ignored real_sim`
-//! (`R3_REQUIRE_REAL_DATA=1` makes the file mandatory). The `sim_synthetic_*` tests run always.
+//! `cargo test -p viewer_wasm --offline --profile perf -- --ignored real_sim`
+//! (a missing file fails unless `R3_SKIP_REAL_DATA=1`). The `sim_synthetic_*` tests run always.
 
 use super::cells_tests::node_block;
 use super::*;
@@ -1362,13 +1362,13 @@ fn real_case(name: &str, orbit: bool, budget_percent: u64, seeds: &[u64], inject
 }
 
 #[test]
-#[ignore = "minutes on real data: R3_REQUIRE_REAL_DATA=1 cargo test -p viewer_wasm --profile perf -- --ignored real_sim"]
+#[ignore = "minutes on real data: cargo test -p viewer_wasm --profile perf -- --ignored real_sim"]
 fn real_sim_belvedere_orbit_reaches_the_in_process_digest() {
     real_case("orbit", true, 50, &[1, 7], Inject::default());
 }
 
 #[test]
-#[ignore = "minutes on real data: R3_REQUIRE_REAL_DATA=1 cargo test -p viewer_wasm --profile perf -- --ignored real_sim"]
+#[ignore = "minutes on real data: cargo test -p viewer_wasm --profile perf -- --ignored real_sim"]
 fn real_sim_belvedere_dolly_reaches_the_in_process_digest() {
     real_case("dolly", false, 90, &[3], Inject::default());
 }
@@ -1401,19 +1401,19 @@ fn real_lag_case(name: &str, orbit: bool, budget_percent: u64, seeds: &[u64]) {
 }
 
 #[test]
-#[ignore = "minutes on real data: R3_REQUIRE_REAL_DATA=1 cargo test -p viewer_wasm --profile fast -- --ignored real_lag"]
+#[ignore = "minutes on real data: cargo test -p viewer_wasm --profile fast -- --ignored real_lag"]
 fn real_lag_belvedere_orbit() {
     real_lag_case("orbit", true, 50, &[1, 7]);
 }
 
 #[test]
-#[ignore = "minutes on real data: R3_REQUIRE_REAL_DATA=1 cargo test -p viewer_wasm --profile fast -- --ignored real_lag"]
+#[ignore = "minutes on real data: cargo test -p viewer_wasm --profile fast -- --ignored real_lag"]
 fn real_lag_belvedere_dolly() {
     real_lag_case("dolly", false, 90, &[3]);
 }
 
 #[test]
-#[ignore = "minutes on real data: R3_REQUIRE_REAL_DATA=1 cargo test -p viewer_wasm --profile perf -- --ignored real_sim"]
+#[ignore = "minutes on real data: cargo test -p viewer_wasm --profile perf -- --ignored real_sim"]
 fn real_sim_belvedere_pool_reset_and_driver_replaced_mid_load_converge() {
     let inject = Inject {
         pool_reset_at: Some(4),

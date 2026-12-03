@@ -114,7 +114,8 @@ fn all_adapters() -> Vec<wgpu::Adapter> {
 }
 
 /// Runs `body` on every adapter (real and software). `body` returns false when the adapter cannot
-/// run the pool. Fails when nothing ran; `CELL_POOL_REQUIRE_GPU=1` also demands a real adapter.
+/// run the pool. Fails when nothing ran (a software adapter counts); `REQUIRE_REAL_GPU=1` also
+/// demands a real one.
 fn for_each_adapter(mode: CellLimitMode, mut body: impl FnMut(&Harness) -> bool) {
     let (mut ran, mut real_ran) = (0, 0);
     for adapter in &all_adapters() {
@@ -129,11 +130,7 @@ fn for_each_adapter(mode: CellLimitMode, mut body: impl FnMut(&Harness) -> bool)
     }
     assert!(ran > 0, "no adapter ran the test");
     if real_ran == 0 {
-        println!("# no real adapter ran the test");
-        assert!(
-            std::env::var("CELL_POOL_REQUIRE_GPU").as_deref() != Ok("1"),
-            "CELL_POOL_REQUIRE_GPU=1 but no real adapter ran"
-        );
+        crate::test_support::real_gpu_missing("no real adapter ran the test");
     }
 }
 
@@ -1382,7 +1379,7 @@ fn compaction_count_matches_a_cpu_count_on_every_adapter() {
 }
 
 #[test]
-fn downlevel_limits_disable_cells_and_keep_the_cpu_path_identical() {
+fn downlevel_limits_disable_cells_and_keep_the_cpu_path_identical_on_an_adapter() {
     let scene = build_scene(11);
     let instances = scene.cpu_instances();
     let camera = test_camera();
@@ -1418,14 +1415,13 @@ fn downlevel_limits_disable_cells_and_keep_the_cpu_path_identical() {
         real_ran += usize::from(default.real);
     }
     assert!(ran > 0, "no adapter ran the test");
-    assert!(
-        real_ran > 0 || std::env::var("CELL_POOL_REQUIRE_GPU").as_deref() != Ok("1"),
-        "CELL_POOL_REQUIRE_GPU=1 but no real adapter ran"
-    );
+    if real_ran == 0 {
+        crate::test_support::real_gpu_missing("no real adapter ran the test");
+    }
 }
 
 #[test]
-fn reused_page_and_mask_slots_still_match_the_cpu_path() {
+fn reused_page_and_mask_slots_still_match_the_cpu_path_on_an_adapter() {
     for_each_adapter(CellLimitMode::Auto, |h| {
         if !h.runs_test_pool {
             return false;
@@ -1475,7 +1471,7 @@ fn reused_page_and_mask_slots_still_match_the_cpu_path() {
 }
 
 #[test]
-fn freed_pages_below_the_high_water_mark_stay_inert() {
+fn freed_pages_below_the_high_water_mark_stay_inert_on_an_adapter() {
     for_each_adapter(CellLimitMode::Auto, |h| {
         if !h.runs_test_pool {
             return false;
@@ -1559,7 +1555,7 @@ fn freed_pages_below_the_high_water_mark_stay_inert() {
 }
 
 #[test]
-fn pool_calls_reject_bad_input() {
+fn pool_calls_reject_bad_input_on_an_adapter() {
     for_each_adapter(CellLimitMode::Auto, |h| {
         if !h.runs_test_pool {
             return false;

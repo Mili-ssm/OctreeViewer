@@ -3,22 +3,16 @@
 //! attribute codecs. Ported from the retired `v6` tests; `v8` has no monolithic layout, so every
 //! file is a `.oct` / `.octattrs` pair.
 
-mod common;
-#[path = "common/v8_fixture.rs"]
-mod v8_fixture;
-#[path = "common/v8_tree.rs"]
-mod v8_tree;
-
 use std::io::{Cursor, Read, Seek, SeekFrom};
 
-use common::{
+use crate::common::{
     COLORS, POINTS, descriptors, fixture_attributes, global_metadata, prefix_of,
     repair_index_and_footer,
 };
-use v8_fixture::{
+use crate::v8_fixture::{
     V8_BLOCK, v8_crs, v8_fixture_block, v8_metadata, v8_options, with_v8_extras, write_v8_split,
 };
-use v8_tree::{tree, tree_dataset, write_tree_pair};
+use crate::v8_tree::{tree, tree_dataset, write_tree_pair};
 use viewer_core::{
     AttributeColumn, AttributeDataType, AttributeDescriptor, AttributeValues, BlockId, ColorRgb,
     DatasetSource, NodeId,
@@ -1083,7 +1077,7 @@ fn split_payload_reads_are_selective_for_geometry_and_one_attribute_column() {
 #[test]
 fn split_companions_never_serve_another_files_payloads_and_forks_keep_the_detected_version() {
     // A companion of another revision (e.g. v8.1-pre) is refused at attach by identity (see
-    // `v8_lod.rs`). A companion of another V8 file with a different shape is refused at attach;
+    // `lod.rs`). A companion of another V8 file with a different shape is refused at attach;
     // one with the same shape attaches, because the paged footer CRC covers only the header and
     // the root page, and fails at the first read through the per-payload checksum (issue #115).
     let (primary, attributes) = fixture_pair();
@@ -1503,7 +1497,7 @@ fn attribute_codecs_preserve_typed_bits_and_read_only_the_requested_column() {
 }
 
 /// Relabels a final `v8` attributes file as `v8.1-pre`: header revision and checksum, footer magic
-/// and footer checksum (see `v8_lod.rs` for the full pair retag).
+/// and footer checksum (see `lod.rs` for the full pair retag).
 fn attributes_as_pre1(attributes: &mut [u8]) {
     attributes[16..20].copy_from_slice(&1_u32.to_le_bytes());
     let crc = viewer_format::crc32(&attributes[..20]);

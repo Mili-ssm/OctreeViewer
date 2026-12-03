@@ -2,8 +2,10 @@
 
 Busca de forma mecánica entradas que nuestros parsers endurecidos aceptan y luego hacen entrar
 en pánico o sobreasignar memoria. Crate aparte (`[workspace]` propio y `Cargo.lock` propio): no
-forma parte del workspace ni de CI; `scripts/check.sh` solo comprueba que compila y está
-formateado (`FUZZ_CHECK=0` lo omite).
+forma parte del workspace ni de CI; `scripts/check.sh` comprueba que compila, que está
+formateado y que reproduce las semillas versionadas y `regressions/` (cómo omitirlo: [Datos de prueba](../CONTRIBUTING.md#datos-de-prueba)).
+El cuerpo de cada objetivo vive en `src/lib.rs` (`format_reader`, `paged_reader`, `las_preflight`);
+`fuzz_targets/*` solo lo llama, y `tests/corpus_replay.rs` lo reutiliza.
 
 Las compilaciones de `cargo fuzz` activan `--cfg fuzzing`: en `viewer_format` las comprobaciones
 CRC-32 (`checksum_matches`) siempre aceptan, para que las mutaciones lleguen a los parsers que hay
@@ -50,5 +52,12 @@ Para convertirlo en test de regresión: copiar la entrada mínima (o reconstruir
 pequeña) a `crates/viewer_format/tests/` (formato) o `crates/viewer_convert/tests/las_preflight.rs`
 (LAS/LAZ), afirmar un `Err` limpio sin pánico, arreglar la causa en el preflight o el lector y
 comprobar que el test pasa solo después del arreglo.
+
+Además, la entrada que rompió un lector se copia a `fuzz/regressions/<objetivo>/` (versionada;
+el nombre es libre). `cargo test --manifest-path fuzz/Cargo.toml --offline --release --tests`
+(paso `fuzz corpus replay` de `check.sh`) reproduce esas entradas más las semillas versionadas
+de `corpus/<objetivo>/` (`seed-las-*`, `seed-laz-*`, `seed-sample*`) y falla si alguna hace
+entrar en pánico al lector. El replay sí comprueba el CRC (bajo `cfg(fuzzing)` no), así que
+protege de pánicos conocidos, no explora: para explorar, `cargo fuzz run`.
 
 `corpus/` solo versiona semillas pequeñas (`seed-*`); el resto se regenera y no se sube.
