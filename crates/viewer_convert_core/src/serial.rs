@@ -6,18 +6,15 @@ use std::collections::HashSet;
 use std::io::{Read, Seek, Write};
 
 use viewer_core::{BlockId, DatasetSource};
-use viewer_format::{FormatReader, OctreeWriter};
+use viewer_format::FormatReader;
 
-use crate::blocks::{ConversionPlan, output_writer, prepare_planned_block, write_prepared};
 use crate::error::ConvertError;
 use crate::options::ConvertOptions;
 use crate::pipeline::clock::Clock;
-use crate::pipeline::point_source::{ByteSource, LasFactory, SourceFactory};
+use crate::pipeline::point_source::{ByteSource, LasFactory};
 use crate::pipeline::spool_store::PlanStore;
 use crate::report::{ConversionProgress, ConversionStage, ConversionWorkerStats, emit_progress};
-use crate::spatial::build_spatial_plan_from_source;
-use crate::spatial::estimate::inspect_source;
-use crate::spatial::executor::SerialExecutor;
+use crate::stepped::{Step, SteppedConversion};
 
 /// What validating a converted pair needs to know about its plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,82 +52,18 @@ where
     C: Clock,
     W: Write + Seek,
 {
-    emit_progress(
-        on_progress,
-        progress(ConversionStage::InspectingInput, 0, 0),
-        0,
-    )?;
-    let source = inspect_source(input)?.for_options(options)?;
-    let full = input
-        .split(1, 1)?
-        .into_iter()
-        .next()
-        .expect("split returns at least one range");
-    let mut first = input.open(full)?;
-    emit_progress(
-        on_progress,
-        progress(ConversionStage::PlanningMetadata, 0, source.point_count),
-        0,
-    )?;
-    let spatial = build_spatial_plan_from_source(
-        &mut first,
+    let mut conversion = SteppedConversion::plan(
         input,
-        &source,
-        options,
         store,
         clock,
-        &SerialExecutor,
-        on_progress,
-        false,
-    )?;
-    drop(first);
-    let plan = ConversionPlan::from_spatial(spatial, source.frame);
-    let (mut writer, encoder) = output_writer(options, &plan.metadata, geometry, attributes)?;
-    emit_progress(
-        on_progress,
-        progress(
-            ConversionStage::ReadingAndWritingBlocks,
-            0,
-            plan.point_count,
-        ),
-        0,
-    )?;
-    let mut processed = 0_u64;
-    for block in &plan.blocks {
-        let prepared = prepare_planned_block(&encoder, block, store, plan.frame)?;
-        write_prepared(&mut writer, block, prepared, store)?;
-        if block.is_source_points {
-            processed += block.point_count() as u64;
-        }
-        emit_progress(
-            on_progress,
-            progress(
-                ConversionStage::ReadingAndWritingBlocks,
-                processed,
-                plan.point_count,
-            ),
-            processed,
-        )?;
-    }
-    if processed != plan.point_count {
-        return Err(ConvertError::PointCountMismatch {
-            expected: plan.point_count,
-            actual: processed,
-        });
-    }
-    let (geometry, attributes) = OctreeWriter::finish_pair(writer)?;
-    Ok(SerialOutput {
+        options,
         geometry,
-        attributes: attributes.expect("split writer returns its companion"),
-        plan: PlanSummary {
-            point_count: plan.point_count,
-            block_count: plan.block_count,
-            block_ids: plan.blocks.iter().map(|block| block.id).collect(),
-            source_block_ids: plan.source_block_ids,
-            estimated_peak_memory_bytes: plan.estimated_peak_memory_bytes,
-            omitted_dimensions: plan.omitted_dimensions,
-        },
-    })
+        attributes,
+        0,
+        on_progress,
+    )?;
+    while !matches!(conversion.step_inline(on_progress)?, Step::Done) {}
+    conversion.finish()
 }
 
 /// Every block id of a written file and those of its leaf nodes (the blocks that hold source
@@ -217,7 +150,7 @@ pub fn validate_output_serial<R: Read + Seek>(
     })
 }
 
-fn progress(stage: ConversionStage, processed: u64, total: u64) -> ConversionProgress {
+pub(crate) fn progress(stage: ConversionStage, processed: u64, total: u64) -> ConversionProgress {
     ConversionProgress {
         stage,
         points_processed: processed,

@@ -57,6 +57,45 @@ pub trait SpoolStore {
     fn hint_consume_rank(&self, _id: SpoolId, _rank: u32) {}
 }
 
+/// A borrowed store is a store, so a conversion that owns its store can run over one the caller
+/// keeps. Every method forwards, the advisory hints included: their defaults are no-ops and would
+/// silently change the hybrid store's spill order.
+impl<T: ?Sized + SpoolStore> SpoolStore for &T {
+    type Reader = T::Reader;
+
+    fn create(&self, id: SpoolId, record_bytes: usize) -> Result<(), ConvertError> {
+        (**self).create(id, record_bytes)
+    }
+
+    fn append(&self, id: SpoolId, bytes: &[u8]) -> Result<(), ConvertError> {
+        (**self).append(id, bytes)
+    }
+
+    fn close(&self, id: SpoolId) -> Result<(), ConvertError> {
+        (**self).close(id)
+    }
+
+    fn len(&self, id: SpoolId) -> Result<u64, ConvertError> {
+        (**self).len(id)
+    }
+
+    fn reader(&self, id: SpoolId, extent: SpoolExtent) -> Result<Self::Reader, ConvertError> {
+        (**self).reader(id, extent)
+    }
+
+    fn delete(&self, id: SpoolId) -> Result<(), ConvertError> {
+        (**self).delete(id)
+    }
+
+    fn hint_retained(&self, id: SpoolId) {
+        (**self).hint_retained(id);
+    }
+
+    fn hint_consume_rank(&self, id: SpoolId, rank: u32) {
+        (**self).hint_consume_rank(id, rank);
+    }
+}
+
 /// What `StoredRead::read_stored` appended to `out`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StoredExtent {
@@ -82,6 +121,17 @@ pub trait StoredRead: SpoolStore {
         extent: SpoolExtent,
         out: &mut Vec<u8>,
     ) -> Result<StoredExtent, ConvertError>;
+}
+
+impl<T: ?Sized + StoredRead> StoredRead for &T {
+    fn read_stored(
+        &self,
+        id: SpoolId,
+        extent: SpoolExtent,
+        out: &mut Vec<u8>,
+    ) -> Result<StoredExtent, ConvertError> {
+        (**self).read_stored(id, extent, out)
+    }
 }
 
 /// The logical bytes of a `StoredExtent` read back from the bytes `read_stored` appended.
@@ -162,6 +212,16 @@ pub struct LedgerTotals {
 pub trait SpoolAccounting {
     fn next_event_seq(&self) -> Option<u64>;
     fn ledger_totals(&self) -> Option<LedgerTotals>;
+}
+
+impl<T: ?Sized + SpoolAccounting> SpoolAccounting for &T {
+    fn next_event_seq(&self) -> Option<u64> {
+        (**self).next_event_seq()
+    }
+
+    fn ledger_totals(&self) -> Option<LedgerTotals> {
+        (**self).ledger_totals()
+    }
 }
 
 /// What the spatial planner needs from a store shared by every branch.
