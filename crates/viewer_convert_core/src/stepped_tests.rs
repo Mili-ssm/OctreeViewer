@@ -77,13 +77,15 @@ fn prepare(worker: &BlockWorker, job: &[u8]) -> Vec<u8> {
     out
 }
 
-fn assert_protocol<T>(result: Result<T, ConvertError>) {
+fn assert_protocol<T>(result: Result<T, ConvertError>, expected: &str) {
     let error = result.err();
     assert!(
-        matches!(error, Some(ConvertError::PoolProtocol { .. })),
-        "{error:?}"
+        matches!(error, Some(ConvertError::PoolProtocol { reason }) if reason == expected),
+        "wanted {expected:?}, got {error:?}"
     );
 }
+
+const DEAD: &str = "pool call after an error";
 
 /// A pool of four workers: jobs are emitted until the window says `Wait`, completed in reverse
 /// order and handed over as `cursor()` asks. Returns the output and the most jobs in flight.
@@ -181,8 +183,27 @@ fn a_result_out_of_order_is_refused() {
     let _first = emit(&mut conversion, WIDE);
     let (second, job) = emit(&mut conversion, WIDE);
     let bytes = prepare(&workers[0], &job);
-    assert_protocol(conversion.apply_result(second, &bytes, &mut |_| true));
+    assert_protocol(
+        conversion.apply_result(second, &bytes, &mut |_| true),
+        "result out of plan order",
+    );
     assert_eq!(conversion.cursor(), None, "the conversion is dead");
+}
+
+#[test]
+fn a_result_for_another_block_is_refused() {
+    let store = MemSpoolStore::new(false);
+    let mut conversion = start(&store, 0, &mut |_| true);
+    let workers = workers(&conversion);
+    let (first, _) = emit(&mut conversion, WIDE);
+    let (_, job) = emit(&mut conversion, WIDE);
+    let other = prepare(&workers[0], &job);
+    assert_protocol(
+        conversion.apply_result(first, &other, &mut |_| true),
+        "result is for another block",
+    );
+    assert_eq!(conversion.cursor(), None, "the conversion is dead");
+    assert_protocol(conversion.next_job(WIDE, &mut Vec::new()), DEAD);
 }
 
 #[test]
@@ -194,8 +215,11 @@ fn a_result_of_another_epoch_is_refused() {
     assert_eq!(id.epoch, 5);
     let bytes = prepare(&workers[0], &job);
     let late = JobId { epoch: 4, ..id };
-    assert_protocol(conversion.apply_result(late, &bytes, &mut |_| true));
-    assert_protocol(conversion.apply_result(id, &bytes, &mut |_| true));
+    assert_protocol(
+        conversion.apply_result(late, &bytes, &mut |_| true),
+        "result of another conversion",
+    );
+    assert_protocol(conversion.apply_result(id, &bytes, &mut |_| true), DEAD);
 }
 
 #[test]
@@ -207,7 +231,10 @@ fn a_repeated_result_is_refused() {
     let _second = emit(&mut conversion, WIDE);
     let bytes = prepare(&workers[0], &job);
     conversion.apply_result(id, &bytes, &mut |_| true).unwrap();
-    assert_protocol(conversion.apply_result(id, &bytes, &mut |_| true));
+    assert_protocol(
+        conversion.apply_result(id, &bytes, &mut |_| true),
+        "result already applied",
+    );
 }
 
 #[test]
@@ -215,7 +242,10 @@ fn a_result_with_no_job_in_flight_is_refused() {
     let store = MemSpoolStore::new(false);
     let mut conversion = start(&store, 0, &mut |_| true);
     let id = JobId { epoch: 0, index: 0 };
-    assert_protocol(conversion.apply_result(id, &[], &mut |_| true));
+    assert_protocol(
+        conversion.apply_result(id, &[], &mut |_| true),
+        "result with no job in flight",
+    );
 }
 
 #[test]
@@ -227,10 +257,14 @@ fn nothing_is_accepted_after_a_failure() {
     let bytes = prepare(&workers[0], &job);
     conversion.fail(id);
     assert_eq!(conversion.cursor(), None);
-    assert_protocol(conversion.next_job(WIDE, &mut Vec::new()));
-    assert_protocol(conversion.apply_result(id, &bytes, &mut |_| true));
-    assert_protocol(conversion.step_inline(&mut |_| true));
-    assert_protocol(conversion.finish());
+    assert_protocol(conversion.next_job(WIDE, &mut Vec::new()), DEAD);
+    assert_protocol(conversion.worker_context(&mut Vec::new()), DEAD);
+    assert_protocol(conversion.apply_result(id, &bytes, &mut |_| true), DEAD);
+    assert_protocol(
+        conversion.step_inline(&mut |_| true),
+        "step_inline called after an error",
+    );
+    assert_protocol(conversion.finish(), "finish called after an error");
 }
 
 #[test]
@@ -245,25 +279,26 @@ fn a_malformed_or_cancelled_result_kills_the_conversion() {
         let mut fresh = start(&store, 0, &mut |_| true);
         let (id, _) = emit(&mut fresh, WIDE);
         assert!(fresh.apply_result(id, garbage, &mut |_| true).is_err());
-        assert_protocol(fresh.next_job(WIDE, &mut Vec::new()));
+        assert_protocol(fresh.next_job(WIDE, &mut Vec::new()), DEAD);
     }
     let result = conversion.apply_result(id, &bytes, &mut |_| false);
     assert!(
         matches!(result, Err(ConvertError::Cancelled { .. })),
         "{result:?}"
     );
-    assert_protocol(conversion.next_job(WIDE, &mut Vec::new()));
-    assert_protocol(conversion.finish());
+    assert_protocol(conversion.next_job(WIDE, &mut Vec::new()), DEAD);
+    assert_protocol(conversion.finish(), "finish called after an error");
 }
 
 #[test]
 fn finishing_early_is_refused() {
     let store = MemSpoolStore::new(false);
-    assert_protocol(start(&store, 0, &mut |_| true).finish());
+    let blocks_left = "finish called with blocks left to write";
+    assert_protocol(start(&store, 0, &mut |_| true).finish(), blocks_left);
     let store = MemSpoolStore::new(false);
     let mut conversion = start(&store, 0, &mut |_| true);
     let _in_flight = emit(&mut conversion, WIDE);
-    assert_protocol(conversion.finish());
+    assert_protocol(conversion.finish(), blocks_left);
 }
 
 #[test]
@@ -271,7 +306,10 @@ fn stepping_inline_with_jobs_in_flight_is_refused() {
     let store = MemSpoolStore::new(false);
     let mut conversion = start(&store, 0, &mut |_| true);
     let _in_flight = emit(&mut conversion, WIDE);
-    assert_protocol(conversion.step_inline(&mut |_| true));
+    assert_protocol(
+        conversion.step_inline(&mut |_| true),
+        "step_inline called with jobs in flight",
+    );
 }
 
 #[test]
@@ -301,6 +339,25 @@ fn the_window_bounds_jobs_in_flight() {
         .apply_result(first, &bytes, &mut |_| true)
         .unwrap();
     assert_eq!(emit(&mut conversion, narrow).0.index, 1);
+
+    // The cheap pre-check passes (logical bytes only) but the job's own bytes do not fit: the job
+    // is read, then taken back, and the bytes already in `out` stay.
+    let store = MemSpoolStore::new(false);
+    let mut conversion = start(&store, 0, &mut |_| true);
+    let (first, job) = emit(&mut conversion, WIDE);
+    let second_logical = conversion.plan.blocks[1].payload_bytes().unwrap();
+    let tight = StepWindow {
+        max_in_flight: 4,
+        max_bytes: cost + second_logical,
+    };
+    let mut spare = b"keep".to_vec();
+    assert_eq!(conversion.next_job(tight, &mut spare).unwrap(), Step::Wait);
+    assert_eq!(spare, b"keep", "a job read then refused is taken back");
+    let bytes = prepare(&workers[0], &job);
+    conversion
+        .apply_result(first, &bytes, &mut |_| true)
+        .unwrap();
+    assert_eq!(emit(&mut conversion, tight).0.index, 1);
 
     // `max_bytes` 0 and `max_in_flight` 0 still admit one at a time, to the end.
     for window in [

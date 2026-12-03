@@ -836,6 +836,16 @@ pub struct PreparedPointBlock {
 }
 
 impl PreparedPointBlock {
+    /// The block this payload belongs to.
+    pub fn id(&self) -> BlockId {
+        self.id
+    }
+
+    /// Number of points encoded in the block.
+    pub fn point_count(&self) -> u64 {
+        self.point_count
+    }
+
     /// Capacity of the retained compressed payload buffer, excluding metadata and allocator overhead.
     pub fn encoded_payload_capacity_bytes(&self) -> usize {
         self.bytes.capacity()

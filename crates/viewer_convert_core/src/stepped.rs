@@ -274,6 +274,9 @@ impl<S: PlanStore, W: Write + Seek> SteppedConversion<S, W> {
 impl<S: PlanStore + StoredRead, W: Write + Seek> SteppedConversion<S, W> {
     /// Appends the bytes a [`BlockWorker`] is built from.
     pub fn worker_context(&self, out: &mut Vec<u8>) -> Result<(), ConvertError> {
+        if self.failed {
+            return Err(protocol("pool call after an error"));
+        }
         BlockWorker::context_bytes(&self.plan, self.options, out)
     }
 
@@ -305,6 +308,7 @@ impl<S: PlanStore + StoredRead, W: Write + Seek> SteppedConversion<S, W> {
         if busy && (self.in_flight.len() >= window.max_in_flight as usize || over(logical)) {
             return Ok(Step::Wait);
         }
+        let id = self.job_id(self.emitted)?;
         let start = out.len();
         block.write_job(&self.store, out)?;
         let cost = ((out.len() - start) as u64).saturating_add(logical);
@@ -312,10 +316,9 @@ impl<S: PlanStore + StoredRead, W: Write + Seek> SteppedConversion<S, W> {
             out.truncate(start);
             return Ok(Step::Wait);
         }
-        let id = self.job_id(self.emitted)?;
         self.emitted += 1;
         self.in_flight.push_back(cost);
-        self.in_flight_bytes += cost;
+        self.in_flight_bytes = self.in_flight_bytes.saturating_add(cost);
         Ok(Step::Job(id))
     }
 
@@ -347,6 +350,9 @@ impl<S: PlanStore + StoredRead, W: Write + Seek> SteppedConversion<S, W> {
         if id.epoch != self.epoch {
             return Err(protocol("result of another conversion"));
         }
+        if (id.index as usize) < self.cursor {
+            return Err(protocol("result already applied"));
+        }
         if self.cursor == self.emitted {
             return Err(protocol("result with no job in flight"));
         }
@@ -355,6 +361,9 @@ impl<S: PlanStore + StoredRead, W: Write + Seek> SteppedConversion<S, W> {
         }
         let prepared = PreparedPointBlock::from_bytes(prepared)?;
         let block = &self.plan.blocks[self.cursor];
+        if prepared.id() != block.id || prepared.point_count() != block.point_count() as u64 {
+            return Err(protocol("result is for another block"));
+        }
         // Releases the spool with the block that reads it last, which is the last one applied.
         write_prepared(&mut self.writer, block, prepared, &self.store)?;
         let cost = self.in_flight.pop_front().unwrap_or(0);
