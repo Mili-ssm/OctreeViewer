@@ -118,14 +118,14 @@ function blockWorkersOf(options) {
 }
 
 /** Block workers that fit this browser; fewer than an explicit request posts a warning. */
-function effectiveWorkers({ requested, explicit }, ramBudget, spoolBudget) {
+function effectiveWorkers({ requested, explicit }, ramBudget, reservedBytes) {
     const effective = typeof Worker === "undefined" || requested === 1
         ? 1
         : effectiveBlockWorkers({
             requested,
             hardwareConcurrency: navigator.hardwareConcurrency,
             ramBudgetBytes: ramBudget,
-            spoolBudgetBytes: spoolBudget,
+            spoolBudgetBytes: reservedBytes,
         });
     if (explicit && effective < requested) {
         self.postMessage({
@@ -252,13 +252,15 @@ async function convertWithCore(file, options) {
         );
         session.converter = converter;
         const spoolBudget = Number(options?.spoolBudgetBytes ?? DEFAULT_SPOOL_BUDGET);
-        const workers = effectiveWorkers(requestedWorkers, ramBudget, spoolBudget);
+        // RAM-only keeps the output and the spools in memory (the estimate); with OPFS only the spool budget is resident.
+        const reservedBytes = Math.min(ramBudget, ramOnly ? estimate.ramOnlyBytes : spoolBudget);
+        const workers = effectiveWorkers(requestedWorkers, ramBudget, reservedBytes);
         let summary;
         let workersUsed = 1;
         if (workers > 1) {
-            // The window is what the RAM budget leaves after the spools and the workers' peaks.
+            // The window is what the RAM budget leaves after the resident bytes and the workers' peaks.
             const maxBytes = blockWindowBytes({
-                ramBudgetBytes: ramBudget, spoolBudgetBytes: spoolBudget, workers,
+                ramBudgetBytes: ramBudget, spoolBudgetBytes: reservedBytes, workers,
             });
             ({ workersUsed } = await runBlockPool({
                 converter, workers, spawn: spawnBlockWorker, wasmModule: compiledWasm, maxBytes, signal: session.abort.signal,

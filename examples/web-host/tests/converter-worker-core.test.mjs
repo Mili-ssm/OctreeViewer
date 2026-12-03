@@ -12,7 +12,7 @@ const source = spoolTiers + "\n" + blockPool + "\n" + (await readFile(new URL(".
 
 async function run({
     fail = null, zones = 2, quota = null, opfs = true, userAgent = "Chrome", persist = undefined,
-    estimate = {}, options = { maxError: 0.5, blockWorkers: 1 }, nestedWorkers = true, cores = 8, jobs = 3, failJob = null,
+    estimate = {}, options = { maxError: 0.5, blockWorkers: 1 }, nestedWorkers = true, cores = 8, jobs = 3, failJob = null, finishFail = null,
 } = {}) {
     const messages = [], handles = [], removed = [], events = [], seen = {};
     const spawned = [];
@@ -67,7 +67,7 @@ async function run({
         cursor() { return this.applied < this.issued ? { epoch: 0, index: this.applied } : undefined; }
         applyResult(_epoch, index) { assert.equal(index, this.applied); this.applied += 1; }
         fail(_epoch, index) { events.push(`fail:${index}`); }
-        finish() { events.push("finish"); return { pointCount: "2", blockCount: jobs, spool: { spilledBytes: 7 } }; }
+        finish() { events.push("finish"); if (finishFail) throw finishFail; return { pointCount: "2", blockCount: jobs, spool: { spilledBytes: 7 } }; }
         convert() {
             events.push("convert");
             this.onProgress({ stage: "writing", processedPoints: 1, totalPoints: 2 });
@@ -287,6 +287,38 @@ test("an_effective_count_below_the_request_posts_a_warning", async () => {
     const fewer = await run({ options: { maxError: 0.5, blockWorkers: 8 }, cores: 3 });
     assert.match(fewer.messages.find((message) => message.type === "warning").message, /2 block workers instead of the 8 requested/);
     assert.equal(fewer.messages.find((message) => message.type === "complete").blockWorkers, 2);
+});
+
+test("RAM-only counts the in-memory output: a tight budget keeps one worker, an ample one the pool", async () => {
+    const tight = await run({ opfs: false, estimate: { ramOnlyBytes: 3.95e9 }, options: { maxError: 0.5 } });
+    assert.ok(tight.events.includes("convert") && tight.spawned.length === 0);
+    assert.equal(tight.messages.find((message) => message.type === "complete").blockWorkers, 1);
+    assert.ok(!tight.messages.some((message) => message.type === "error"));
+    const ample = await run({ opfs: false, estimate: { ramOnlyBytes: 1e9 }, options: { maxError: 0.5 } });
+    assert.ok(!ample.events.includes("convert"));
+    assert.equal(ample.spawned.length, 4);
+    assert.equal(ample.messages.find((message) => message.type === "complete").blockWorkers, 4);
+    // OPFS mode is unchanged: the same estimate does not limit the pool.
+    const opfs = await run({ estimate: { ramOnlyBytes: 3.95e9 }, options: { maxError: 0.5 } });
+    assert.equal(opfs.spawned.length, 4);
+});
+
+test("the automatic default cleans up like an explicit count: quota failure and pool failure", async () => {
+    const fail = Object.assign(new Error("conversion failed: no space"), { name: "QuotaExceededError" });
+    // Automatic requests the pool, so the failure surfaces from finish() instead of convert().
+    const quota = await run({ finishFail: fail, quota: { quota: 10e9, usage: 7.5e9 }, options: { maxError: 0.5 } });
+    assert.equal(quota.spawned.length, 4);
+    assert.match(quota.messages.find((message) => message.type === "error").message, /not enough browser storage: need about 4\.0 GB, available 2\.5 GB/i);
+    assert.ok(quota.spawned.every((worker) => worker.terminated));
+    assert.ok(!quota.messages.some((message) => message.type === "complete"));
+    assert.ok(quota.handles.every((handle) => handle.closed));
+    assert.deepEqual([...quota.removed].sort(), [...output, ...zoneNames(2)].sort());
+    const pool = await run({ options: { maxError: 0.5 }, failJob: 1 });
+    assert.equal(pool.spawned.length, 4);
+    assert.equal(pool.messages.find((message) => message.type === "error").message, "block 1 exploded");
+    assert.ok(pool.handles.every((handle) => handle.closed));
+    assert.deepEqual([...pool.removed].sort(), [...output, ...zoneNames(2)].sort());
+    assert.ok(pool.spawned.every((worker) => worker.terminated));
 });
 
 test("an invalid blockWorkers is an option error before any file is touched", async () => {

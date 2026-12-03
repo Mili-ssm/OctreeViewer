@@ -9,7 +9,7 @@ test("defaults are the CLI defaults and map to core options", () => {
     const { errors, options } = validateConverterOptions(OPTION_DEFAULTS);
     assert.deepEqual(errors, {});
     assert.deepEqual(options, {
-        maxError: 0.01, maxMemoryMiB: 512, ramBudget: 4e9, blockWorkers: 4,
+        maxError: 0.01, maxMemoryMiB: 512, ramBudget: 4e9,
     });
     assert.deepEqual(validateConverterOptions().options, options);
     assert.deepEqual(Object.keys(OPTION_DEFAULTS), ["maxError", "plannerBudgetMiB", "ramBudgetGB", "blockWorkers"]);
@@ -31,7 +31,7 @@ test("out of range, fractional and empty values are rejected per field", () => {
         ["maxError", ["-1", "", "x", "Infinity"]],
         ["plannerBudgetMiB", ["0", "4097", "2.5"]],
         ["ramBudgetGB", ["0", "9", "1.5", ""]],
-        ["blockWorkers", ["0", "17", "1.5", "", "x"]],
+        ["blockWorkers", ["0", "17", "1.5", "x"]],
     ];
     for (const [field, values] of cases) {
         for (const value of values) {
@@ -50,6 +50,9 @@ test("boundaries are accepted and RAM budget is converted to bytes", () => {
     assert.equal(options.maxError, 0);
     assert.equal(options.blockWorkers, 16);
     assert.equal(validateConverterOptions({ blockWorkers: "2" }).options.blockWorkers, 2);
+    // Empty is automatic (omitted); a typed 4 is an explicit request.
+    for (const empty of ["", "  ", undefined]) assert.ok(!("blockWorkers" in validateConverterOptions({ blockWorkers: empty }).options));
+    assert.equal(validateConverterOptions({ blockWorkers: "4" }).options.blockWorkers, 4);
 });
 
 test("progress shows stage and percentage", () => {

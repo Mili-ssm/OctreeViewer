@@ -11,7 +11,7 @@ export const OPTION_DEFAULTS = Object.freeze({
     maxError: "0.01",
     plannerBudgetMiB: "512",
     ramBudgetGB: "4",
-    blockWorkers: "4",
+    blockWorkers: "",
 });
 
 const MAX_PLANNER_BUDGET_MIB = 4096;
@@ -59,10 +59,13 @@ export function validateConverterOptions(raw = {}) {
     if (ram.error) errors.ramBudgetGB = ram.error;
     else options.ramBudget = ram.value * GB;
 
-    // Up to this many workers prepare blocks; 1 keeps the single-call conversion.
-    const blockWorkers = integerInRange(input.blockWorkers, 1, MAX_BLOCK_WORKERS, "Block workers");
-    if (blockWorkers.error) errors.blockWorkers = blockWorkers.error;
-    else options.blockWorkers = blockWorkers.value;
+    // Empty is automatic ("up to 4", decided by the worker): the option is omitted. A number is an
+    // explicit request; 1 keeps the single-call conversion.
+    if (String(input.blockWorkers ?? "").trim() !== "") {
+        const blockWorkers = integerInRange(input.blockWorkers, 1, MAX_BLOCK_WORKERS, "Block workers");
+        if (blockWorkers.error) errors.blockWorkers = blockWorkers.error;
+        else options.blockWorkers = blockWorkers.value;
+    }
 
     return { errors, options };
 }
