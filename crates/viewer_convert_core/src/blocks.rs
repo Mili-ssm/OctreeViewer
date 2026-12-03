@@ -69,14 +69,14 @@ pub fn writer_options(options: ConvertOptions) -> Result<FormatWriterOptions, Co
     Ok(writer_options)
 }
 
-/// The split-pair writer and its block encoder for `options`, built in the order the converter
-/// has always used (writer options, writer, encoder) so error precedence is unchanged.
-pub fn output_writer<W: Write + Seek>(
+/// The split-pair writer for `options` with the options it was built from, in the order the
+/// converter has always used (writer options, then writer) so error precedence is unchanged.
+pub fn split_writer<W: Write + Seek>(
     options: ConvertOptions,
     metadata: &FormatMetadata,
     geometry: W,
     attributes: W,
-) -> Result<(FormatWriter<W>, FormatBlockEncoder<'_>), ConvertError> {
+) -> Result<(FormatWriter<W>, FormatWriterOptions), ConvertError> {
     let writer_options = writer_options(options)?;
     let writer = FormatWriter::new_split_for_version(
         options.format_version(),
@@ -85,12 +85,25 @@ pub fn output_writer<W: Write + Seek>(
         metadata.clone(),
         writer_options,
     )?;
+    Ok((writer, writer_options))
+}
+
+/// The split-pair writer and its block encoder for `options` (writer options, writer, encoder).
+pub fn output_writer<W: Write + Seek>(
+    options: ConvertOptions,
+    metadata: &FormatMetadata,
+    geometry: W,
+    attributes: W,
+) -> Result<(FormatWriter<W>, FormatBlockEncoder<'_>), ConvertError> {
+    let (writer, writer_options) = split_writer(options, metadata, geometry, attributes)?;
     let encoder = FormatBlockEncoder::new(options.format_version(), metadata, writer_options)?;
     Ok((writer, encoder))
 }
 
 /// Reads one planned block from its spool and encodes it.
-#[inline]
+// Inlining it into `convert_serial` made the wasm block stage ~6% slower (Belvedere, Node V8,
+// 03-12-2026): LLVM inlined it and the row-decode loop compiled worse.
+#[inline(never)]
 pub fn prepare_planned_block<E: BlockEncoder, S: SpoolStore>(
     encoder: &E,
     block: &PlannedBlock,

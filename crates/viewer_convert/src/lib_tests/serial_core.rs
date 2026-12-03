@@ -409,3 +409,62 @@ fn stepping_inline_reports_the_same_progress() {
         "fdf9845351de3a4b270c9db0226aaffa57806d3d7d8bfef561176c9638382f8d"
     );
 }
+
+/// Cancelling after the first written block ends `convert_serial` at once and kills a stepped
+/// conversion: no more events, no more writes.
+#[test]
+fn cancelling_the_block_stage_stops_the_conversion() {
+    use std::io::Cursor;
+    use viewer_convert_core::{
+        ConversionStage, LasFactory, MemBytes, MemSpoolStore, NoClock, SteppedConversion,
+        convert_serial,
+    };
+    let input = workspace_path("data/samples/fs_e430_n4008_18.las");
+    let options = leaf_new(4096, 0.01).unwrap();
+    let bytes = fs::read(&input).unwrap();
+
+    let factory = LasFactory::new(MemBytes(bytes.clone().into()));
+    let mut cancelled = false;
+    let mut after_cancel = 0;
+    let result = convert_serial(
+        &factory,
+        &MemSpoolStore::new(false),
+        &NoClock,
+        options,
+        Cursor::new(Vec::new()),
+        Cursor::new(Vec::new()),
+        &mut |event| {
+            if cancelled {
+                after_cancel += 1;
+            } else if event.stage == ConversionStage::ReadingAndWritingBlocks
+                && event.points_processed > 0
+            {
+                cancelled = true;
+                return false;
+            }
+            true
+        },
+    );
+    assert!(matches!(result, Err(ConvertError::Cancelled { .. })));
+    assert!(cancelled);
+    assert_eq!(after_cancel, 0, "events after the cancelling one");
+
+    let factory = LasFactory::new(MemBytes(bytes.into()));
+    let mut conversion = SteppedConversion::plan(
+        &factory,
+        MemSpoolStore::new(false),
+        &NoClock,
+        options,
+        Cursor::new(Vec::new()),
+        Cursor::new(Vec::new()),
+        7,
+        &mut |_| true,
+    )
+    .unwrap();
+    let error = conversion.step_inline(&mut |_| false).unwrap_err();
+    assert!(matches!(error, ConvertError::Cancelled { .. }));
+    let again = conversion.step_inline(&mut |_| true).unwrap_err();
+    assert!(matches!(again, ConvertError::PoolProtocol { .. }));
+    let finish = conversion.finish().err().unwrap();
+    assert!(matches!(finish, ConvertError::PoolProtocol { .. }));
+}

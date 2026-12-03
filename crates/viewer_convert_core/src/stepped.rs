@@ -7,7 +7,7 @@ use std::io::{Seek, Write};
 
 use viewer_format::{FormatWriter, OctreeWriter, OwnedBlockEncoder};
 
-use crate::blocks::{ConversionPlan, prepare_planned_block, write_prepared, writer_options};
+use crate::blocks::{ConversionPlan, prepare_planned_block, split_writer, write_prepared};
 use crate::error::ConvertError;
 use crate::options::ConvertOptions;
 use crate::pipeline::clock::Clock;
@@ -46,6 +46,9 @@ pub struct SteppedConversion<S, W: Write + Seek> {
     cursor: usize,
     /// Source points of the blocks written so far.
     processed: u64,
+    /// Set when `step_inline` failed: the cursor may not have advanced, so going on could write
+    /// a block twice.
+    failed: bool,
 }
 
 impl<S: PlanStore, W: Write + Seek> SteppedConversion<S, W> {
@@ -95,15 +98,7 @@ impl<S: PlanStore, W: Write + Seek> SteppedConversion<S, W> {
         )?;
         drop(first);
         let plan = ConversionPlan::from_spatial(spatial, source.frame);
-        // Same order as the native `output_writer`; error precedence depends on it.
-        let writer_options = writer_options(options)?;
-        let writer = FormatWriter::new_split_for_version(
-            options.format_version(),
-            geometry,
-            attributes,
-            plan.metadata.clone(),
-            writer_options,
-        )?;
+        let (writer, writer_options) = split_writer(options, &plan.metadata, geometry, attributes)?;
         let encoder = OwnedBlockEncoder::new(
             options.format_version(),
             plan.metadata.clone(),
@@ -126,11 +121,27 @@ impl<S: PlanStore, W: Write + Seek> SteppedConversion<S, W> {
             epoch,
             cursor: 0,
             processed: 0,
+            failed: false,
         })
     }
 
-    /// Prepares and writes the next block in this call, without going through bytes.
+    /// Prepares and writes the next block in this call, without going through bytes. After an
+    /// error the conversion is dead: later calls and `finish` return `PoolProtocol`.
     pub fn step_inline(
+        &mut self,
+        on_progress: &mut dyn FnMut(ConversionProgress) -> bool,
+    ) -> Result<Step, ConvertError> {
+        if self.failed {
+            return Err(ConvertError::PoolProtocol {
+                reason: "step_inline called after an error",
+            });
+        }
+        let result = self.step_inline_once(on_progress);
+        self.failed = result.is_err();
+        result
+    }
+
+    fn step_inline_once(
         &mut self,
         on_progress: &mut dyn FnMut(ConversionProgress) -> bool,
     ) -> Result<Step, ConvertError> {
@@ -170,8 +181,14 @@ impl<S: PlanStore, W: Write + Seek> SteppedConversion<S, W> {
             writer,
             cursor,
             processed,
+            failed,
             ..
         } = self;
+        if failed {
+            return Err(ConvertError::PoolProtocol {
+                reason: "finish called after an error",
+            });
+        }
         if cursor != plan.blocks.len() {
             return Err(ConvertError::PoolProtocol {
                 reason: "finish called with blocks left to write",
