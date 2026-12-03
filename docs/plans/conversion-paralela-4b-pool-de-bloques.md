@@ -252,9 +252,9 @@ Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución comp
 **Interfaces:**
 - Consumes: `runBlockPool` con un `spawn` sobre `worker_threads`; la función `cleanup` de la tarea 10; el paquete `target/convert_parity/pkg`.
 
-- [ ] **Step 1:** `run-pool.mjs` sobre las muestras de `data/samples/`: N = 1, 2 y 4 → SHA iguales a los de `native_convert`; con un worker que lanza en su tercer trabajo → la conversión rechaza con ese error y no queda ningún fichero en el directorio de trabajo; con `signal` abortada tras el primer resultado → `AbortError` y directorio vacío. Con `--input FILE --block-workers N` ejecuta un solo caso e imprime una línea JSON como `time-bindings.mjs`, más `blockWorkers`, el tiempo de la fase de bloques, `memoryBytes` del coordinador y el máximo `memoryBytes` de los workers.
-- [ ] **Step 2:** añadir el paso a `scripts/check.sh` y ejecutarlo solo → pasa.
-- [ ] **Step 3:** `scripts/check.sh --offline` completo → verde. Commit `test(parity): worker pool keeps the bytes for 1, 2 and 4 workers`.
+- [x] **Step 1:** `run-pool.mjs` sobre las muestras de `data/samples/`: N = 1, 2 y 4 → SHA iguales a los de `native_convert`; con un worker que lanza en su tercer trabajo → la conversión rechaza con ese error y no queda ningún fichero en el directorio de trabajo; con `signal` abortada tras el primer resultado → `AbortError` y directorio vacío. Con `--input FILE --block-workers N` ejecuta un solo caso e imprime una línea JSON como `time-bindings.mjs`, más `blockWorkers`, el tiempo de la fase de bloques, `memoryBytes` del coordinador y el máximo `memoryBytes` de los workers.
+- [x] **Step 2:** añadir el paso a `scripts/check.sh` y ejecutarlo solo → pasa.
+- [x] **Step 3:** `scripts/check.sh --offline` completo → verde. Commit `test(parity): worker pool keeps the bytes for 1, 2 and 4 workers`.
 
 ### Task 12: Measure, record and bring the figures to the owner
 
