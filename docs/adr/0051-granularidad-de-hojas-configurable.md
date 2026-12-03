@@ -62,3 +62,7 @@ Estado: Aceptada (pendiente de implementar tras #35 y #44; N se fija con el expe
 ## Revisar si
 El experimento #46 muestra que el tamaño de hoja no cambia la suavidad de la carga una vez hechos #35 y #44, o la
 fusión por defecto quita puntos que el usuario echa en falta.
+
+## Revisión 03-12-2026
+
+Las issues #35 y #44 están cerradas (16-11-2026 y 19-11-2026): ya no bloquean la implementación. Sigue pendiente (RF-30) y N se fija con el experimento [#46](https://github.com/Mili-ssm/OctreeViewer/issues/46), abierto. El propietario mantiene la decisión (03-12-2026).

@@ -71,7 +71,7 @@ Demostración (RQ-11): un dataset real ≥ 50 GB y una réplica sintética en mo
 | RF-25 | Si el disco temporal estimado no cabe en el destino, entonces el CLI deberá rechazar la conversión antes de empezar ([#127](https://github.com/Mili-ssm/OctreeViewer/issues/127), pendiente). | Propietario |
 | RF-26 | El CLI deberá identificar la fuente de un checkpoint por ruta, tamaño y `mtime` y, donde se pase `--verify-source`, también por hash del contenido. **No aplica** mientras no existan checkpoints: se retiraron con la V8 y volverán, si vuelven, con una decisión nueva ([ADR 0061](adr/0061-ept-y-checkpoints-se-retiran-con-la-v8.md)). | Propietario |
 | RF-27 | Si el esquema supera 256 atributos, entonces el escritor deberá rechazar la conversión con un mensaje claro. | Propietario, ADR 0007 |
-| RF-28 | La UI de conversión web deberá anunciar «validado hasta Majadas (~6 GB de LAZ)» y mostrar la estimación de RAM y OPFS antes de empezar; lo mayor se deriva al CLI. | Propietario |
+| RF-28 | La UI de conversión web deberá anunciar «validado hasta Majadas (~1,3 GB de LAZ)» y mostrar la estimación de RAM y OPFS antes de empezar; lo mayor se deriva al CLI. | Propietario |
 | RF-29 | Si en Firefox la conversión necesita más cuota de la concedida sin `persist()`, entonces la UI deberá pedir `persist()` y explicar el límite. | W2 |
 | RF-30 | El conversor deberá aceptar, como referencias configurables, los puntos máximos por hoja (N), el lado mínimo de hoja (S) y una distancia de fusión de puntos (M; activada por defecto y adaptativa, ~1 % de puntos fundidos), redondeando S y M a potencias de dos de la rejilla global ([ADR 0051](adr/0051-granularidad-de-hojas-configurable.md), pendiente). | Propietario |
 

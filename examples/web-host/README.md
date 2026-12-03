@@ -182,7 +182,7 @@ to the CLI in Chrome 156.0.8078.73 and Firefox 157.0 (headless, one machine) in 
 (2.1-2.9 x native), with peak PSS of 3.4-4.5 GiB and 2 GiB spools. Albuera and larger sizes are not
 validated. Support policy ([requirements](../../docs/requirements.md), CON-01): desktop Chrome/Edge
 are the target; Firefox, best effort; Safari and mobile, out of scope. Planned (RF-28, not
-implemented): the UI will announce "validated up to Majadas (~6 GB of LAZ)"; larger inputs are
+implemented): the UI will announce "validated up to Majadas (~1.3 GB of LAZ)"; larger inputs are
 converted with the CLI.
 
 The target browsers support WebGPU and `OffscreenCanvas`. Firefox 157.0.1 has v5
