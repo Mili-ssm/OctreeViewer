@@ -11,7 +11,7 @@ use crate::{
         hybrid::{VecPageTier, VecRamTier},
         spool_store::{PlanStore, StoredRead},
     },
-    range_tests::{las_bytes, options, random_points},
+    range_tests::{ExtraBytes, las_bytes, las_bytes_with_extras, options, random_points},
     spatial::executor::SerialExecutor,
     spatial::{BlockJob, PlannedBlock, SpoolLayout, build_spatial_plan_from_source},
 };
@@ -20,10 +20,18 @@ fn source_and_plan<S: PlanStore>(
     store: &S,
     options: ConvertOptions,
 ) -> (crate::source::SourceInfo, ConversionPlan) {
+    source_and_plan_of(store, options, None)
+}
+
+fn source_and_plan_of<S: PlanStore>(
+    store: &S,
+    options: ConvertOptions,
+    extras: Option<&ExtraBytes>,
+) -> (crate::source::SourceInfo, ConversionPlan) {
     // Identical points cannot be split: they end as a leaf read in several blocks of one spool.
     let mut points = random_points(3_000, 0.0);
     points.extend([[50.0; 3]; 400]);
-    let bytes = las_bytes(&points, false, |i| i as u16);
+    let bytes = las_bytes_with_extras(&points, false, |i| i as u16, extras);
     let input = LasFactory::new(MemBytes(bytes.into()));
     let source = crate::inspect_source(&input)
         .unwrap()
@@ -96,9 +104,52 @@ fn prepared(worker: &BlockWorker, job: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Extra Bytes of a `u16` (2 B) and an `f32` (4 B), each different per point.
+fn extra_descriptors() -> Vec<u8> {
+    let mut data = Vec::new();
+    for (las_type, name) in [(3_u8, "amplitude"), (9, "ratio")] {
+        let mut record = vec![0_u8; 192];
+        record[2] = las_type;
+        record[4..4 + name.len()].copy_from_slice(name.as_bytes());
+        data.extend(record);
+    }
+    data
+}
+
+fn extra_point(index: usize) -> Vec<u8> {
+    let mut bytes = ((index * 7 % 60_000) as u16).to_le_bytes().to_vec();
+    bytes.extend((index as f32 * 0.25 - 3.0).to_le_bytes());
+    bytes
+}
+
+fn with_extras() -> ExtraBytes<'static> {
+    ExtraBytes {
+        descriptors: extra_descriptors(),
+        record_len: 6,
+        point: &extra_point,
+    }
+}
+
 fn assert_workers_match_direct<S: PlanStore + StoredRead>(store: &S) {
+    assert_workers_match_direct_of(store, None);
+}
+
+fn assert_workers_match_direct_of<S: PlanStore + StoredRead>(
+    store: &S,
+    extras: Option<&ExtraBytes>,
+) {
+    let with_extras = extras.is_some();
     let options = options(150, 0);
-    let (_, plan) = source_and_plan(store, options);
+    let (_, plan) = source_and_plan_of(store, options, extras);
+    if with_extras {
+        assert_eq!(plan.metadata.las_extra_bytes().len(), 2, "two descriptors");
+        assert!(
+            plan.blocks
+                .iter()
+                .all(|block| job(block, store)[LAYOUT_AT + 1] == 6),
+            "every layout announces 6 extra bytes"
+        );
+    }
     assert!(plan.blocks.len() > 3);
     assert!(plan.blocks.iter().any(|block| block.is_source_points));
     assert!(plan.blocks.iter().any(|block| !block.is_source_points));
@@ -130,6 +181,12 @@ fn a_worker_prepares_every_block_like_the_direct_path() {
     let stats = store.stats();
     assert!(stats.spilled_spools > 0, "{stats:?}");
     assert!(stats.ram_retained_bytes > 0, "{stats:?}");
+}
+
+#[test]
+fn a_worker_prepares_blocks_with_extra_bytes_like_the_direct_path() {
+    assert_workers_match_direct_of(&MemSpoolStore::new(false), Some(&with_extras()));
+    assert_workers_match_direct_of(&hybrid(), Some(&with_extras()));
 }
 
 #[test]
@@ -261,6 +318,38 @@ fn malformed_job_bytes_are_an_error() {
         &(count * (record_bytes + 3)).to_le_bytes(),
     );
     assert!(prepare_error(&worker, &undescribed).contains("descriptors"));
+
+    // An empty extent carries no stored bytes.
+    let mut stray = patch(&valid[..STORED_AT], 12, &0_u64.to_le_bytes());
+    stray = patch(&stray, SKIP_AT, &0_u64.to_le_bytes());
+    stray = patch(&stray, LEN_AT, &0_u64.to_le_bytes());
+    stray = patch(&stray, STORED_LEN_AT, &1_u64.to_le_bytes());
+    stray.push(0);
+    assert!(prepare_error(&worker, &stray).contains("empty extent"));
+}
+
+#[test]
+fn a_layout_disagreeing_with_the_descriptors_is_an_error() {
+    let store = hybrid();
+    let options = options(150, 0);
+    let (_, plan) = source_and_plan_of(&store, options, Some(&with_extras()));
+    let worker = BlockWorker::from_context(&context(&plan, options)).unwrap();
+    let block = plan.blocks.iter().find(|b| b.is_source_points).unwrap();
+    let valid = job(block, &store);
+    assert_eq!(valid[LAYOUT_AT + 1], 6);
+    prepared(&worker, &valid);
+    let count = u64::from_le_bytes(valid[12..20].try_into().unwrap());
+    let len = u64::from_le_bytes(valid[LEN_AT..LEN_AT + 8].try_into().unwrap());
+    let record_bytes = len / count;
+    for extra_len in [5_u8, 7] {
+        let other = (record_bytes - 6 + u64::from(extra_len)) * count;
+        let bad = patch(
+            &patch(&valid, LAYOUT_AT + 1, &[extra_len]),
+            LEN_AT,
+            &other.to_le_bytes(),
+        );
+        assert!(prepare_error(&worker, &bad).contains("descriptors"));
+    }
 }
 
 #[test]

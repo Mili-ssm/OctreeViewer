@@ -190,8 +190,8 @@ impl<'a> BlockJob<'a> {
                 if stored.skip >= u64::from(FrameHeader::parse(*header).logical_len) {
                     return Err(protocol("block job skip is beyond its first frame"));
                 }
-            } else if stored.skip != 0 {
-                return Err(protocol("block job skips into an empty extent"));
+            } else if stored.skip != 0 || !stored_bytes.is_empty() {
+                return Err(protocol("block job has bytes for an empty extent"));
             }
         } else if stored.skip != 0 || stored_bytes.len() as u64 != stored.len {
             return Err(protocol("block job raw bytes disagree with their extent"));
