@@ -173,6 +173,7 @@ Fuentes: [benchmarks/](benchmarks/) (medidas) y [archive/](archive/) (documentos
 
 | Documento | Contenido | Marca |
 | --- | --- | --- |
+| [Mejoras y pendientes (13-11-2026)](archive/mejoras-pendientes-13-11-2026.md) | Plan cerrado (03-12-2026): orden de trabajo tras la [revisión de técnicas](benchmarks/REVIEW_TECHNIQUES_13-11-2026.md), con higiene, cierre de R3, velocidad de conversión y robustez remota (fases A–D). | histórico |
 | [Refactorización de tests](archive/refactor-de-tests.md) | Plan cerrado (28-11-2026) tras la [auditoría de tests](benchmarks/AUDITORIA_TESTS_28-11-2026.md): gate sin verdes falsos (datos reales, bindings, Belvedere, Autzen, GPU), replay del fuzz, contrato de stats compartido, tope del pool sin interruptor de test, reorganización de tests y niveles documentados en CONTRIBUTING «Tests». | histórico |
 | [Reorganización, bloque 2b](archive/reorganizacion-bloque-2b.md) | Plan cerrado (28-11-2026): `pipeline` del núcleo sin dependencia de `spatial`, `viewer_convert` sin shims, `lib_tests.rs` dividido por tema, un único doble de GPU (feature `test-support`), banco v6.2 retirado y la #122 rebasada encima. | histórico |
 | [Reorganización, bloque 2a](archive/reorganizacion-bloque-2a.md) | Plan cerrado (28-11-2026): `spool_frame` y el preflight LAS al núcleo de conversión ([ADR 0062](../adr/0062-el-preflight-las-vive-en-el-nucleo-de-conversion.md)), `viewer_core` sin `laz`, `spatial/` en carpeta, `bindings.rs` y tests de datos reales en `viewer_wasm`. | histórico |

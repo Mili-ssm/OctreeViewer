@@ -4,7 +4,7 @@
 
 Rust **nightly obligatorio** (decisión del propietario, 28-10-2026), fijado en
 `rust-toolchain.toml` como `nightly-2026-10-28` con `rustfmt`, `clippy` y el target
-`wasm32-unknown-unknown`. rustup lo descarga en la primera ejecución (CI necesita rustup ≥ 1.28).
+`wasm32-unknown-unknown`. rustup lo descarga en la primera ejecución (requiere rustup ≥ 1.28).
 Subir la fecha es una decisión deliberada, no automática. Aún no se usa `#![feature]`: las
 características inestables se adoptan solo con evidencia de benchmark.
 
@@ -14,7 +14,7 @@ características inestables se adoptan solo con evidencia de benchmark.
 scripts/check.sh
 ```
 
-Es el único punto de entrada (el resumen final lista cada paso con `ok` o `skip`; los pasos que dependen de Belvedere o del fuzz se omiten sin ellos): tests y clippy con features por defecto y con
+Es el único punto de entrada (el resumen final lista cada paso con `ok` o `skip`; un recurso ausente hace fallar el paso; solo una variable de exclusión explícita lo omite, ver [«Tests»](#tests)): tests y clippy con features por defecto y con
 `--all-features`, clippy `wasm32`, el núcleo `viewer_convert_core` para wasm32 (`cargo check`, clippy y `cargo tree` sin `laz-parallel`/`rayon`/`ctrlc`; alias `cargo check-core-web`), paridad wasm32/nativo bajo Node de bloques (`format parity wasm32`, y `format parity real blocks` si existe Belvedere) y de la conversión completa (`convert parity wasm32`, `tools/convert_parity`), `cargo doc` con `-D warnings`, `fmt`, tests Node, tres suites
 Python, comprobación de enlaces (`scripts/check_docs_links.py`, excepciones en
 `scripts/docs-links-allowlist.txt`), índices y líneas `Estado:` de ADR y planes (`scripts/check_docs_index.py`), organización del código (`scripts/check_layout.py`), literales de versión (`scripts/check_version_literals.sh`) y
@@ -35,7 +35,7 @@ hagan falta; conservar informes y muestras que documenten resultados.
 ### Fuzzing (opcional)
 
 Objetivos `cargo-fuzz` para el lector de formato y el preflight LAS/LAZ; no se ejecutan en
-`scripts/check.sh` ni en CI, pero `check.sh` sí comprueba que el crate compila, está formateado
+`scripts/check.sh`, pero `check.sh` sí comprueba que el crate compila, está formateado
 y reproduce sus semillas ([Tests](#tests)). Uso y gestión de crashes: [fuzz/README.md](fuzz/README.md).
 
 ## Tests
@@ -47,7 +47,7 @@ y `scripts/check.sh` cierra antes de un push. Los comandos usan `--profile fast`
 | Nivel | Comando | Alcance | Duración | Requisitos |
 | --- | --- | --- | --- | --- |
 | Edición | `cargo test -p <crate> --lib --profile fast --offline <filtro>` | Tests unitarios de un crate, filtrados por nombre | segundos (los crates grandes: `viewer_wasm` lib 169 s, `viewer_render_wgpu` lib 100 s, `viewer_convert` lib 76 s, sin filtro) | Adaptador GPU para los tests con `adapter` en su ruta |
-| Integración por crate | `cargo test -p <crate> --test <binario> --profile fast --offline` | Un binario de `crates/<crate>/tests/` por área (`viewer_format`, `viewer_core`; los demás crates solo tienen tests unitarios en `src/`) | segundos a minutos | Datos de prueba según el binario, ver la tabla de exclusiones |
+| Integración por crate | `cargo test -p <crate> --test <binario> --profile fast --offline` | Un binario de `crates/<crate>/tests/` por área (`viewer_format`, `viewer_core`, `viewer_convert`, `viewer_render_wgpu`) | segundos a minutos | Datos de prueba según el binario, ver la tabla de exclusiones |
 | Workspace | `cargo test --workspace --offline` | Todo lo anterior | 6 min 58 s | Los de arriba |
 | Gate completo | `scripts/check.sh` | Tests y clippy (nativo, `--all-features`, wasm32), paridades wasm32/nativo, docs, enlaces, índices, layout | minutos: ejecutar en segundo plano | Toolchain wasm32, `wasm-bindgen` CLI, Node, Python 3, adaptador GPU; los pasos de fuzz exigen nightly y toolchain C++ (o `FUZZ_CHECK=0`) |
 | Node | `node --test examples/web-host/tests/*.test.mjs` | Host web: protocolo, workers, métricas, conversor | 7 s | Node |
@@ -144,8 +144,7 @@ Fuente única de las reglas.
   `restriction` elegidos uno a uno, nunca el grupo; `disallowed_methods`/`disallowed_types` en `deny` (su configuración sigue en el
   `clippy.toml` de cada crate). Una excepción local usa `#[expect(clippy::lint, reason = "…")]`;
   `#[allow(…, reason = "…")]` solo donde `expect` no puede funcionar (un lint que salta solo en
-  algunos targets o binarios de test), y todo `unsafe` lleva un comentario `// SAFETY:`. `viewer_render_wgpu` y
-  `viewer_wasm` se suman al terminar la fase 2b; hasta entonces no heredan los lints.
+  algunos targets o binarios de test), y todo `unsafe` lleva un comentario `// SAFETY:`.
 
 ## Issues y PRs
 

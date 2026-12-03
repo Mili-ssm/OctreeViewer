@@ -8,7 +8,7 @@ MADR corto: una decisión por registro. Una decisión aceptada no se edita: se s
 | [0002](0002-v5-predeterminado-en-transicion.md) | V5 sigue siendo la salida predeterminada durante la transición a V7 | Sustituida por 0044 |
 | [0003](0003-v6-final-y-pre5-rechazados.md) | V6 final y pre5 permanecen rechazados | Aceptada |
 | [0004](0004-retirar-v5-v6-tras-v7.md) | Retirar V5/V6 al completar V7 | Cumplida por 0058 y el plan de congelado de la V8 (21-11-2026) |
-| [0005](0005-identidades-exactas-v7n-pre-por-candidato.md) | Cada candidato de writer V7 tiene identidad exacta `v7.N-pre` | Aceptada (revisar) |
+| [0005](0005-identidades-exactas-v7n-pre-por-candidato.md) | Cada candidato de writer V7 tiene identidad exacta `v7.N-pre` | Sustituida por 0058 |
 | [0006](0006-politica-de-version-solo-en-viewer-format.md) | La política de versiones vive solo en `viewer_format` | Aceptada |
 | [0007](0007-limites-por-defecto-del-lector.md) | El lector aplica límites por defecto configurables | Aceptada |
 | [0008](0008-perfiles-release-y-perf.md) | `release` optimiza tamaño; `perf` optimiza velocidad para benchmarks | Sustituida en parte por [0057](0057-release-optimiza-velocidad.md) (`opt-level`) |

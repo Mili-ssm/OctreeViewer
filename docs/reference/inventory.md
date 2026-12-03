@@ -1,4 +1,4 @@
-# Inventario del proyecto — 21-11-2026
+# Inventario del proyecto — 03-12-2026
 
 Mapa de referencia del código, manifests, pruebas e informes de este checkout. Estado y
 prioridades activas: [estado](../estado.md); índice de documentos: [docs/README.md](../README.md).
@@ -112,11 +112,11 @@ necesidad concreta y evidencia suficiente; se favorecen cambios locales y contra
 | Transporte remoto: prefetch y unión con huecos | HTTP Range existe para V8 (solo rangos contiguos). Contar solicitudes, latencia, bytes extra y datos en vuelo; definir cancelación y fallos. No introducir async o concurrencia solo por extrapolación desde NVMe. |
 | Interoperabilidad y herramientas | Priorizar con requisitos de producto: CRS/flags/Extra Bytes, COPC espacial, filtros, medición, recorte y exportación. El soporte parcial actual no las convierte en features completas. |
 | Checks de GPU/navegador | Sin CI (decisión del propietario, 15-11-2026): `scripts/check.sh` se ejecuta en local, sin GPU ni navegador; esos checks requieren su propio entorno. Extraer módulos solo cuando reduzcan acoplamiento real; evitar un segundo roadmap. |
-| Propuestas de la revisión de técnicas (13-11-2026) | Conversor, carga web, render, formato y arquitectura, cada propuesta con la medida que la decide: [registro](../records/benchmarks/REVIEW_TECHNIQUES_13-11-2026.md). Estado de cada una en el [plan de mejoras](../plans/mejoras-pendientes-13-11-2026.md). |
+| Propuestas de la revisión de técnicas (13-11-2026) | Conversor, carga web, render, formato y arquitectura, cada propuesta con la medida que la decide: [registro](../records/benchmarks/REVIEW_TECHNIQUES_13-11-2026.md). Estado de cada una en el [plan de mejoras](../records/archive/mejoras-pendientes-13-11-2026.md). |
 
 ## Validación y mantenimiento documental
 
 Suites, alcance y lo que `scripts/check.sh` no cubre: [CONTRIBUTING](../../CONTRIBUTING.md#checks).
 Las entregas archivadas conservan sus checks originales, sin atribuirlos a revisiones posteriores.
-Al cerrar trabajo: actualizar la prioridad del README, conservar evidencia en el informe temático
+Al cerrar trabajo: actualizar las prioridades de `docs/estado.md`, conservar evidencia en el informe temático
 y no reintroducir casillas históricas como pendientes activos.
