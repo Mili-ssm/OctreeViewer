@@ -51,10 +51,10 @@ Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución comp
 **Interfaces:**
 - Produces: un resultado por navegador con cuatro respuestas sí o no: un worker de módulo crea otro worker de módulo; un worker clásico creado desde un `Blob` crea otro worker desde un `Blob`; un `WebAssembly.Module` llega íntegro por `postMessage` a un worker anidado y se instancia; un `ArrayBuffer` transferido llega con longitud correcta y queda separado en el origen.
 
-- [ ] **Step 1:** escribir la sonda siguiendo el patrón de las existentes en `tests/browser/` (leer una y `PROBES.md` antes).
-- [ ] **Step 2:** ejecutarla en Chrome y en Firefox con Playwright; anotar el resultado y la versión de cada navegador en `PROBES.md`.
-- [ ] **Step 3:** si Chrome falla alguna de las cuatro → parar (criterio de parada). Si solo falla Firefox, anotarlo: Firefox es mejor esfuerzo (CON-01) y usará N = 1.
-- [ ] **Step 4:** commit `test(web-host): probe nested workers and wasm module transfer`.
+- [x] **Step 1:** escribir la sonda siguiendo el patrón de las existentes en `tests/browser/` (leer una y `PROBES.md` antes).
+- [x] **Step 2:** ejecutarla en Chrome y en Firefox con Playwright; anotar el resultado y la versión de cada navegador en `PROBES.md`.
+- [x] **Step 3:** si Chrome falla alguna de las cuatro → parar (criterio de parada). Si solo falla Firefox, anotarlo: Firefox es mejor esfuerzo (CON-01) y usará N = 1. Resultado (03-12-2026): Chromium 159 responde sí a todo con los dos tipos de worker; Firefox no se pudo ejecutar (falta el binario que pide Playwright), queda sin confirmar y usará N = 1.
+- [x] **Step 4:** commit `test(web-host): probe nested workers and wasm module transfer`.
 
 ### Task 2: Prepared block to bytes and back
 
