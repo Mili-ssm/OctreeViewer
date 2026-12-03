@@ -50,6 +50,7 @@ y `scripts/check.sh` cierra antes de un push. Los comandos usan `--profile fast`
 | Integración por crate | `cargo test -p <crate> --test <binario> --profile fast --offline` | Un binario de `crates/<crate>/tests/` por área (`viewer_format`, `viewer_core`; los demás crates solo tienen tests unitarios en `src/`) | segundos a minutos | Datos de prueba según el binario, ver la tabla de exclusiones |
 | Workspace | `cargo test --workspace --offline` | Todo lo anterior | 6 min 58 s | Los de arriba |
 | Gate completo | `scripts/check.sh` | Tests y clippy (nativo, `--all-features`, wasm32), paridades wasm32/nativo, docs, enlaces, índices, layout | minutos: ejecutar en segundo plano | Toolchain wasm32, `wasm-bindgen` CLI, Node, Python 3, adaptador GPU; los pasos de fuzz exigen nightly y toolchain C++ (o `FUZZ_CHECK=0`) |
+| Pool de bloques | `node tools/convert_parity/run-pool.mjs` (paso `convert parity pool` de `check.sh`, tras `convert parity bindings`) | El pool de workers de bloques (`runBlockPool` con `worker_threads`) sobre `data/samples/`: N = 1, 2 y 4 dan los SHA-256 de `native_convert`; un worker que falla o una cancelación rechazan sin dejar ficheros. Con `--input FICHERO --block-workers N` imprime una línea JSON de medición | segundos | `target/convert_parity/pkg` y `native_convert` (los construye `convert parity bindings`); `CHECK_WASM_BINDINGS=0` lo omite |
 | Node | `node --test examples/web-host/tests/*.test.mjs` | Host web: protocolo, workers, métricas, conversor | 7 s | Node |
 | Python | `python3 -m unittest discover -s <carpeta> -p 'test_*.py'` con `examples/web-host/tests`, `crates/viewer_convert/benchmarks` y `scripts/tests` | Empaquetado local, agregación de benchmarks, scripts del repositorio | segundos | Python 3 |
 | Replay de fuzz | `cargo test --manifest-path fuzz/Cargo.toml --offline --release --tests` | Semillas versionadas y `fuzz/regressions/` contra los objetivos ([fuzz/README.md](fuzz/README.md)) | ver `check.sh` | Toolchain C++ para `libfuzzer-sys` |
@@ -74,7 +75,7 @@ Un recurso ausente hace fallar, salvo una variable de exclusión explícita por 
 | Variable | Recurso | Efecto |
 | --- | --- | --- |
 | `R3_SKIP_REAL_DATA=1` | Datos de render (`RENDER_DATA_DIR`, por defecto `target/render-data`) | Los tests de datos reales de `viewer_wasm` imprimen `SKIP` y pasan; sin la variable, un fichero ausente los hace fallar |
-| `CHECK_WASM_BINDINGS=0` | CLI `wasm-bindgen`, que debe coincidir con la versión de `Cargo.lock` (ausente o distinta falla y el mensaje da ambas) | Omite `convert parity bindings` |
+| `CHECK_WASM_BINDINGS=0` | CLI `wasm-bindgen`, que debe coincidir con la versión de `Cargo.lock` (ausente o distinta falla y el mensaje da ambas) | Omite `convert parity bindings` y `convert parity pool` |
 | `CHECK_REAL_BLOCKS=0` | LAZ de Belvedere (`FORMAT_PARITY_REAL_INPUT`, por defecto `data/datasets/belv_2009_digital-aerial_pcd_copc.laz`; solo cambia la ruta, si falta falla) | Omite `format parity real blocks` |
 | `SKIP_AUTZEN_DATA=1` | Ficheros Autzen de `las-0.11.2` en el registro de cargo | Omite los casos Autzen de `laz_chunk_probe` y de `convert_parity/run.mjs`; el resumen muestra `skip autzen data` |
 | `FUZZ_CHECK=0` | Toolchain del fuzz (nightly y C++) | Omite `fuzz fmt`, `fuzz check` y `fuzz corpus replay` |
