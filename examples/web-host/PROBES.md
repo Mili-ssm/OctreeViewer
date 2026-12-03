@@ -16,6 +16,7 @@ Manual probes, not run by `scripts/check.sh` (the Node tests in `tests/` are). S
 | `lod-regions.browser.mjs` | Regional replacement of parent by detailed children | Worker probe ([details](#regional-replacement-regression)); WebGPU adapter |
 | `lod-reuse.browser.mjs` | Dedicated-worker dataset and GPU resource reuse | Worker probe; WebGPU adapter |
 | `lod-session.browser.mjs` | Dataset ownership and atomic replacement | Worker probe; WebGPU adapter |
+| `nested-worker.browser.mjs` + `nested-worker.html`, `nested-worker-outer.mjs`, `nested-worker-inner.mjs`, `nested-worker.run.py` | Nested workers, `WebAssembly.Module` and `ArrayBuffer` transfer to a nested worker, for module workers and Blob-URL classic workers (no GPU, no wasm build) | `python3 examples/web-host/tests/browser/nested-worker.run.py [chromium\|firefox]` ([results](#nested-worker-probe)) |
 | `presentation.browser.mjs` + `presentation.html` | Independent WebGPU clear/readback versus the real scene, picking | Open `tests/browser/presentation.html`; read `window.presentationResults` |
 | `progress.browser.mjs` | Host DOM/export on progress-only updates (no GPU) | Playwright `browser_run_code_unsafe` with `filename` ([details](#progress-statistics-regression)) |
 | `r3-fixtures.browser.mjs` | Relative depths of the three R3 fixtures (no GPU) | Build `target/r3-fixtures/pkg` as in the file header, import the module and call `probe()` |
@@ -24,6 +25,17 @@ Manual probes, not run by `scripts/check.sh` (the Node tests in `tests/` are). S
 | `surface-memory.browser.mjs` + `surface-memory.html` | Clear-only frames to isolate surface presentation memory | Open `tests/browser/surface-memory.html?width=1280&height=720&frames=300` ([details](#isolate-surface-presentation-memory)) |
 
 The throwaway cube-pool spike (`probes/spike-cube-pool-synthetic.mjs`, Node) lives in `probes/`: `node examples/web-host/probes/spike-cube-pool-synthetic.mjs [OUT_DIR]`.
+
+## Nested worker probe
+
+`tests/browser/nested-worker.run.py` serves `tests/browser/` over HTTP, opens `nested-worker.html` with Playwright for Python and prints one JSON result per browser. Four yes/no answers, each for a module worker (`new Worker(url, { type: "module" })`) and for a classic worker built from a `Blob` URL (the packaged `file://` build): a worker creates a nested worker; a compiled `WebAssembly.Module` posted to the outer worker reaches the nested one and instantiates; a transferred `ArrayBuffer` arrives with the right length and is detached at the source. The module is a 38-byte inline wasm exporting `f() = 42`. `NESTED_WORKER_CHROMIUM` / `NESTED_WORKER_FIREFOX` override the browser executable. It exists to gate the block pool plan (`docs/plans/conversion-paralela-4b-pool-de-bloques.md`, Task 1).
+
+| Date | Browser | Module worker: nested / module / buffer | Blob worker: nested / module / buffer |
+| --- | --- | --- | --- |
+| 03-12-2026 | Chromium 159.0.8154.6 (headless, Playwright 1.65.2) | yes / yes / yes | yes / yes / yes |
+| 03-12-2026 | Firefox | not run | not run |
+
+Firefox was not run: Playwright 1.65.2 expects `firefox-1572`, which is not installed, and the installed `firefox-1555` fails with `Browser.new_page: Protocol error (Browser.setDownloadOptions) ... "downloadOptions.legacyInterceptor" - false which is not described in this scheme`. Nothing was installed; rerun after `playwright install firefox`.
 
 ## Reproduce a cache/camera diagnostic in Firefox
 
