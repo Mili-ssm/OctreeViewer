@@ -11,10 +11,12 @@ export const OPTION_DEFAULTS = Object.freeze({
     maxError: "0.01",
     plannerBudgetMiB: "512",
     ramBudgetGB: "4",
+    blockWorkers: "1",
 });
 
 const MAX_PLANNER_BUDGET_MIB = 4096;
 const MAX_RAM_BUDGET_GB = 8;
+const MAX_BLOCK_WORKERS = 16;
 
 function parseNumber(text) {
     const trimmed = String(text ?? "").trim();
@@ -56,6 +58,11 @@ export function validateConverterOptions(raw = {}) {
     const ram = integerInRange(input.ramBudgetGB, 1, MAX_RAM_BUDGET_GB, "RAM budget", " GB");
     if (ram.error) errors.ramBudgetGB = ram.error;
     else options.ramBudget = ram.value * GB;
+
+    // The pool is off until the owner sees the measurements: 1 keeps the single-call conversion.
+    const blockWorkers = integerInRange(input.blockWorkers, 1, MAX_BLOCK_WORKERS, "Block workers");
+    if (blockWorkers.error) errors.blockWorkers = blockWorkers.error;
+    else options.blockWorkers = blockWorkers.value;
 
     return { errors, options };
 }

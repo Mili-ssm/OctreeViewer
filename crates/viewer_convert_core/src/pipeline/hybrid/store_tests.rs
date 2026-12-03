@@ -143,7 +143,14 @@ fn random_sequence(hybrid: &Store, seed: u64) {
     }
     assert!(compared_reads > 50, "{compared_reads}");
     assert_eq!(hybrid.stats().live_payload_bytes, mem.stats().live_bytes);
-    assert_eq!(hybrid.ledger_totals(), mem.ledger_totals());
+    // Logical counters match; the stored ones add 8 header bytes per frame to random data.
+    let (a, b) = (
+        hybrid.ledger_totals().unwrap(),
+        mem.ledger_totals().unwrap(),
+    );
+    assert_eq!((a.written, a.peak_live), (b.written, b.peak_live));
+    assert!(a.physical_written >= a.written, "{a:?}");
+    assert!(a.physical_written - a.written < a.written / 100, "{a:?}");
     for raw in 1..next_id {
         let id = SpoolId(raw);
         assert_eq!(outcome(hybrid.close(id)), outcome(mem.close(id)));
@@ -155,11 +162,22 @@ fn random_sequence(hybrid: &Store, seed: u64) {
     assert_eq!(hybrid.inner.ram.segment_count(), 0);
 }
 
+/// Incompressible bytes: frames are stored raw, so a spool's stored size is its length plus
+/// 8 bytes per 8192-byte frame, and the size-driven tests below stay predictable.
+fn noise(len: usize, seed: u64) -> Vec<u8> {
+    let mut rng = Rng(seed | 1);
+    (0..len).map(|_| rng.next(256) as u8).collect()
+}
+
+fn stored_len(store: &Store, id: u64) -> u64 {
+    lock(&store.inner.state).spools[&SpoolId(id)].stored_len
+}
+
 fn filled(store: &Store, id: u64, len: usize) -> SpoolId {
-    let id = SpoolId(id);
-    store.create(id, 1).unwrap();
-    let bytes: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
-    store.append(id, &bytes).unwrap();
+    let spool = SpoolId(id);
+    store.create(spool, 1).unwrap();
+    store.append(spool, &noise(len, id + 1)).unwrap();
+    let id = spool;
     store.close(id).unwrap();
     id
 }
@@ -196,13 +214,13 @@ fn segments_double_up_to_the_cap_and_the_last_is_trimmed_on_close() {
     let id = SpoolId(1);
     store.create(id, 1).unwrap();
     // 32+64+128+256+512 KiB = 992 KiB, then 1 MiB segments.
-    store.append(id, &vec![7; 992 * 1024 + 1]).unwrap();
+    store.append(id, &noise(992 * 1024 + 1, 1)).unwrap();
     let k = 1024;
     assert_eq!(
         store.segment_capacities(id),
         [32 * k, 64 * k, 128 * k, 256 * k, 512 * k, 1024 * k]
     );
-    store.append(id, &vec![7; 1024 * 1024]).unwrap();
+    store.append(id, &noise(1024 * 1024, 2)).unwrap();
     assert_eq!(store.segment_capacities(id).len(), 7);
     store.close(id).unwrap();
     // The sixth segment fills up and the seventh keeps 1 byte: one 32 KiB step.
@@ -288,7 +306,7 @@ fn a_spilled_input_is_read_from_pages_while_its_children_spill() {
 #[test]
 fn a_pinned_ram_input_is_skipped_by_the_policy() {
     let store = spilling_store(u64::MAX, 8, None, 64 * 1024, 1 << 22);
-    let input: Vec<u8> = (0..300_000u32).map(|i| (i % 249) as u8).collect();
+    let input = noise(300_000, 5);
     let id = SpoolId(1);
     store.create(id, 1).unwrap();
     store.append(id, &input).unwrap();
@@ -305,7 +323,7 @@ fn a_pinned_ram_input_is_skipped_by_the_policy() {
     for child in 10..60u64 {
         let child_id = SpoolId(child);
         store.create(child_id, 1).unwrap();
-        for piece in vec![child as u8; 90_000].chunks(5_000) {
+        for piece in noise(90_000, child).chunks(5_000) {
             store.append(child_id, piece).unwrap();
             assert!(!is_spilled(&store, 1), "the pinned input was spilled");
         }
@@ -327,11 +345,40 @@ fn a_pinned_ram_input_is_skipped_by_the_policy() {
 }
 
 #[test]
+fn a_failed_append_poisons_the_spool_and_delete_releases_it() {
+    let store = spilling_store(0, 1, Some(100_000), 256 * 1024, 1 << 30);
+    let id = SpoolId(1);
+    store.create(id, 1).unwrap();
+    // The spill that fails is triggered by a segment allocation partway through an append.
+    let error = (0..10)
+        .find_map(|seed| store.append(id, &noise(100_000, seed)).err())
+        .expect("the page quota is exhausted within 1 MB");
+    let ConvertError::Io(error) = error else {
+        panic!("expected an I/O error");
+    };
+    assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+    let extent = SpoolExtent { offset: 0, len: 0 };
+    for message in [
+        store.append(id, b"x").unwrap_err().to_string(),
+        store.close(id).unwrap_err().to_string(),
+        store.reader(id, extent).err().unwrap().to_string(),
+    ] {
+        assert!(message.contains("earlier write failed"), "{message}");
+    }
+    store.delete(id).unwrap();
+    assert_eq!((store.live_ids(), store.segment_count()), (0, 0));
+    let stats = store.stats();
+    assert_eq!((stats.pages_in_use, stats.ram_retained_bytes), (0, 0));
+    assert_eq!(stats.live_payload_bytes, 0);
+    assert_eq!(store.inner.ram.segment_count(), 0);
+}
+
+#[test]
 fn a_short_page_write_is_a_storage_full_error() {
     let store = spilling_store(0, 1, Some(100_000), 256 * 1024, 1 << 30);
     let id = SpoolId(1);
     store.create(id, 1).unwrap();
-    store.append(id, &vec![1; 300_000]).unwrap();
+    store.append(id, &noise(300_000, 6)).unwrap();
     let ConvertError::Io(error) = store.close(id).unwrap_err() else {
         panic!("expected an I/O error");
     };
@@ -351,7 +398,7 @@ fn exhausted_zones_are_reported() {
     filled(&store, 2, 40_000);
     let id = SpoolId(3);
     store.create(id, 1).unwrap();
-    store.append(id, &vec![9; 40_000]).unwrap();
+    store.append(id, &noise(40_000, 7)).unwrap();
     let error = store.close(id).unwrap_err().to_string();
     assert!(error.contains("spill zones exhausted"), "{error}");
 }
@@ -364,7 +411,10 @@ fn empty_zones_are_released_and_low_pages_are_reused() {
     }
     let stats = store.stats();
     assert_eq!((stats.pages_in_use, stats.pages_peak), (4, 4));
-    assert_eq!(store.inner.pages.zone_len(1), 64 * 1024 + 40_000);
+    assert_eq!(
+        store.inner.pages.zone_len(1),
+        64 * 1024 + stored_len(&store, 4) as usize
+    );
     // Pages 2 and 3 fill zone 1.
     store.delete(SpoolId(3)).unwrap();
     assert_eq!(store.stats().zones_released, 0);
@@ -401,7 +451,7 @@ fn victims_follow_the_four_tier_order() {
     // Open spools of at least a page: the largest goes first; a small one never.
     for (id, len) in [(7, 70_000), (8, 100_000), (9, 1_000)] {
         store.create(SpoolId(id), 1).unwrap();
-        store.append(SpoolId(id), &vec![1; len]).unwrap();
+        store.append(SpoolId(id), &noise(len, id)).unwrap();
     }
     // A pinned retained spool is skipped.
     filled(&store, 10, 90_000);
@@ -428,7 +478,7 @@ fn an_open_spilled_spool_keeps_a_one_page_tail() {
     let id = SpoolId(1);
     store.create(id, 1).unwrap();
     mem.create(id, 1).unwrap();
-    let data: Vec<u8> = (0..400_000u32).map(|i| (i % 253) as u8).collect();
+    let data = noise(400_000, 8);
     for piece in data.chunks(50_000) {
         store.append(id, piece).unwrap();
         mem.append(id, piece).unwrap();
@@ -448,4 +498,141 @@ fn an_open_spilled_spool_keeps_a_one_page_tail() {
         read_all(&mut store.reader(id, extent).unwrap()),
         read_all(&mut mem.reader(id, extent).unwrap())
     );
+}
+
+/// Fixed-size records whose coordinates grow slowly: compressible like real spools.
+fn records(count: usize, record_bytes: usize) -> Vec<u8> {
+    let mut data = Vec::with_capacity(count * record_bytes);
+    for index in 0..count {
+        let mut record = vec![0xAB_u8; record_bytes];
+        record[..8].copy_from_slice(&(index as u64 * 3).to_le_bytes());
+        data.extend_from_slice(&record);
+    }
+    data
+}
+
+fn read_range(store: &Store, id: SpoolId, offset: u64, len: u64) -> Vec<u8> {
+    read_all(&mut store.reader(id, SpoolExtent { offset, len }).unwrap())
+}
+
+#[test]
+fn framed_spools_read_back_across_frames_before_and_after_a_spill() {
+    let store = spilling_store(u64::MAX, 8, None, 64 * 1024, 1 << 22);
+    let record_bytes = 12;
+    let data = records(400_000, record_bytes);
+    let id = SpoolId(1);
+    store.create(id, record_bytes).unwrap();
+    // Odd sizes: partial records carry over, one append is larger than a segment, and after
+    // the spill the pieces cross page boundaries.
+    let mut rng = Rng(7);
+    let mut at = 0;
+    while at < data.len() {
+        let step = match rng.next(4) {
+            0 => 1_200_000,
+            1 => 1,
+            _ => 1 + rng.next(70_000) as usize,
+        };
+        let end = (at + step).min(data.len());
+        store.append(id, &data[at..end]).unwrap();
+        at = end;
+        if at > 2_000_000 && !is_spilled(&store, 1) {
+            // Spill while open: later appends go through the tail page.
+            let mut guard = lock(&store.inner.state);
+            store.inner.spill_spool(&mut guard, id).unwrap();
+        }
+    }
+    assert!(is_spilled(&store, 1));
+    store.close(id).unwrap();
+    assert_eq!(store.len(id).unwrap(), data.len() as u64);
+    let check = |store: &Store| {
+        let mut rng = Rng(99);
+        for _ in 0..200 {
+            let offset = rng.next(data.len() as u64);
+            let len = rng.next(data.len() as u64 - offset + 1).min(300_000);
+            assert_eq!(
+                read_range(store, id, offset, len),
+                data[offset as usize..(offset + len) as usize]
+            );
+        }
+        assert_eq!(read_range(store, id, 0, data.len() as u64), data);
+    };
+    check(&store);
+
+    // The same spool entirely in RAM.
+    let ram = spilling_store(u64::MAX, 8, None, 64 * 1024, 1 << 22);
+    ram.create(id, record_bytes).unwrap();
+    for piece in data.chunks(100_003) {
+        ram.append(id, piece).unwrap();
+    }
+    ram.close(id).unwrap();
+    assert!(!is_spilled(&ram, 1));
+    check(&ram);
+    let mut guard = lock(&ram.inner.state);
+    ram.inner.spill_spool(&mut guard, id).unwrap();
+    drop(guard);
+    check(&ram);
+}
+
+#[test]
+fn source_stays_raw_and_reads_by_offset() {
+    let store = spilling_store(u64::MAX, 8, None, 64 * 1024, 1 << 22);
+    let data = records(50_000, 8);
+    store.create(SpoolId::SOURCE, 1).unwrap();
+    store.append(SpoolId::SOURCE, &data).unwrap();
+    store.close(SpoolId::SOURCE).unwrap();
+    assert!(store.stats().ram_retained_bytes >= data.len() as u64);
+    assert_eq!(
+        read_range(&store, SpoolId::SOURCE, 1234, 5000),
+        data[1234..6234]
+    );
+    let totals = store.ledger_totals().unwrap();
+    assert_eq!(totals.physical_written, totals.written);
+}
+
+#[test]
+fn compressible_spools_hold_and_spill_fewer_bytes_than_their_length() {
+    let record_bytes = 16;
+    let data = records(300_000, record_bytes);
+    let logical = data.len() as u64;
+    let fill = |store: &Store| {
+        let id = SpoolId(1);
+        store.create(id, record_bytes).unwrap();
+        for piece in data.chunks(50_000) {
+            store.append(id, piece).unwrap();
+        }
+        store.close(id).unwrap();
+        assert_eq!(read_range(store, id, 0, logical), data);
+    };
+    // Budget below the logical size: uncompressed it would have to spill ~4.8 MB.
+    let roomy = spilling_store(2 << 20, 8, None, 64 * 1024, 1 << 22);
+    fill(&roomy);
+    let stats = roomy.stats();
+    assert_eq!(stats.spilled_spools, 0, "{stats:?}");
+    assert!(stats.ram_retained_bytes < logical / 4, "{stats:?}");
+    assert_eq!(stats.live_payload_bytes, logical);
+    let totals = roomy.ledger_totals().unwrap();
+    assert_eq!(totals.written, logical);
+    assert!(totals.physical_written < logical / 4, "{totals:?}");
+    assert_eq!(totals.physical_peak_live, totals.physical_written);
+
+    // A budget below the stored size still spills, and only the stored bytes reach pages.
+    let tight = spilling_store(1, 8, None, 64 * 1024, 1 << 22);
+    fill(&tight);
+    let stats = tight.stats();
+    assert!(stats.spilled_spools > 0, "{stats:?}");
+    assert!(stats.spilled_bytes < logical / 4, "{stats:?}");
+    assert_eq!(
+        stats.spilled_bytes,
+        tight.ledger_totals().unwrap().physical_written
+    );
+}
+
+#[test]
+fn a_partial_record_cannot_be_closed_and_a_zero_record_size_is_rejected() {
+    let store = store();
+    assert!(store.create(SpoolId(1), 0).is_err());
+    store.create(SpoolId(2), 4).unwrap();
+    store.append(SpoolId(2), &[1, 2, 3, 4, 5]).unwrap();
+    let error = store.close(SpoolId(2)).unwrap_err().to_string();
+    assert!(error.contains("whole number of records"), "{error}");
 }

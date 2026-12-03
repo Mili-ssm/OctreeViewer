@@ -235,8 +235,8 @@ impl CrsRecord {
     }
 
     /// Serialized raw payload: the WKT bytes, or three `u32`-length-prefixed byte strings.
-    pub(crate) fn raw_bytes(&self) -> Vec<u8> {
-        match &self.raw {
+    pub(crate) fn raw_bytes(&self) -> Result<Vec<u8>, crate::FormatError> {
+        Ok(match &self.raw {
             CrsRaw::None => Vec::new(),
             CrsRaw::Wkt(text) => text.as_bytes().to_vec(),
             CrsRaw::GeoTiff {
@@ -246,12 +246,14 @@ impl CrsRecord {
             } => {
                 let mut bytes = Vec::new();
                 for part in [key_directory, doubles, ascii] {
-                    bytes.extend_from_slice(&(part.len() as u32).to_le_bytes());
+                    let length = u32::try_from(part.len())
+                        .map_err(|_| crate::FormatError::StringTooLong(part.len()))?;
+                    bytes.extend_from_slice(&length.to_le_bytes());
                     bytes.extend_from_slice(part);
                 }
                 bytes
             }
-        }
+        })
     }
 
     pub(crate) fn from_parts(

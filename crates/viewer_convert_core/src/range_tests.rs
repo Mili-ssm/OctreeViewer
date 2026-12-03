@@ -32,17 +32,46 @@ fn lcg(seed: u64) -> impl FnMut() -> f64 {
 }
 
 /// `count` pseudo-random points in `[low, 100)³` with distinct intensities.
-fn random_points(count: usize, low: f64) -> Vec<[f64; 3]> {
+pub(crate) fn random_points(count: usize, low: f64) -> Vec<[f64; 3]> {
     let mut next = lcg(7);
     (0..count)
         .map(|_| std::array::from_fn(|_| (low + next() * (100.0 - low) * 1000.0).floor() / 1000.0))
         .collect()
 }
 
-fn las_bytes(points: &[[f64; 3]], compressed: bool, intensity: impl Fn(usize) -> u16) -> Vec<u8> {
+pub(crate) fn las_bytes(
+    points: &[[f64; 3]],
+    compressed: bool,
+    intensity: impl Fn(usize) -> u16,
+) -> Vec<u8> {
+    las_bytes_with_extras(points, compressed, intensity, None)
+}
+
+/// LAS Extra Bytes: the VLR record (`LASF_Spec` 4) and the bytes of each point.
+pub(crate) struct ExtraBytes<'a> {
+    pub descriptors: Vec<u8>,
+    pub record_len: u16,
+    pub point: &'a dyn Fn(usize) -> Vec<u8>,
+}
+
+pub(crate) fn las_bytes_with_extras(
+    points: &[[f64; 3]],
+    compressed: bool,
+    intensity: impl Fn(usize) -> u16,
+    extras: Option<&ExtraBytes>,
+) -> Vec<u8> {
     let mut builder = Builder::from((1, 2));
     builder.point_format = Format::new(0).unwrap();
     builder.point_format.is_compressed = compressed;
+    if let Some(extras) = extras {
+        builder.point_format.extra_bytes = extras.record_len;
+        builder.vlrs.push(las::Vlr {
+            user_id: "LASF_Spec".to_owned(),
+            record_id: 4,
+            description: String::new(),
+            data: extras.descriptors.clone(),
+        });
+    }
     let mut writer = Writer::new(Cursor::new(Vec::new()), builder.into_header().unwrap()).unwrap();
     for (index, [x, y, z]) in points.iter().copied().enumerate() {
         writer
@@ -53,6 +82,7 @@ fn las_bytes(points: &[[f64; 3]], compressed: bool, intensity: impl Fn(usize) ->
                 intensity: intensity(index),
                 return_number: 1,
                 number_of_returns: 1,
+                extra_bytes: extras.map_or_else(Vec::new, |e| (e.point)(index)),
                 ..Point::default()
             })
             .unwrap();
@@ -60,7 +90,7 @@ fn las_bytes(points: &[[f64; 3]], compressed: bool, intensity: impl Fn(usize) ->
     writer.into_inner().unwrap().into_inner()
 }
 
-fn options(points_per_block: u64, ranges: usize) -> ConvertOptions {
+pub(crate) fn options(points_per_block: u64, ranges: usize) -> ConvertOptions {
     ConvertOptions::new(0.01)
         .unwrap()
         .with_leaf_point_limit_for_tests(points_per_block)

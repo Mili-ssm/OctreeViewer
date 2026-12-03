@@ -20,12 +20,14 @@ mod index_codec;
 mod layout;
 mod lazy_pages;
 mod metadata;
+mod metadata_bytes;
 mod occupancy_codec;
 mod page_codec;
 mod paged_index;
 #[cfg(not(target_arch = "wasm32"))]
 mod parallel_reader;
 mod prepare;
+mod prepared_bytes;
 mod quantization;
 mod quantized_occupancy;
 mod ranges;
@@ -38,6 +40,8 @@ mod slice_cursor;
 mod storage_reader;
 #[cfg(test)]
 extern crate self as viewer_format;
+#[cfg(test)]
+mod test_metadata;
 #[cfg(test)]
 mod test_support;
 mod version;
@@ -92,7 +96,7 @@ pub use version::{FileRole, FormatIdentity, FormatVersion, probe_format};
 
 #[cfg(all(feature = "async-reader", not(target_arch = "wasm32")))]
 pub use async_reader::{AsyncFormatReader, AsyncReadError};
-pub use block_encoder::FormatBlockEncoder;
+pub use block_encoder::{FormatBlockEncoder, OwnedBlockEncoder};
 #[cfg(not(target_arch = "wasm32"))]
 pub use parallel_reader::{
     ParallelReadError, ParallelReadProgress, ParallelReadStatus, read_selected_parallel,

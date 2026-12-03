@@ -2,12 +2,13 @@
 //! writer as the native CLI, with a Blob as input and two OPFS sync access handles as output.
 //! Spools live in the hybrid store (JS RAM segments plus OPFS spill zones). Everything runs in one synchronous call inside a dedicated worker; cancelling means the host
 //! terminates the worker and deletes the partial files.
-use std::io;
+use std::{cell::RefCell, io, rc::Rc};
 
 use viewer_convert_core::{
     ByteSource, ConversionProgress, ConversionStage, ConvertError, ConvertOptions, HybridConfig,
-    HybridSpoolStore, HybridStats, LasFactory, NoClock, SpoolEstimate, convert_serial,
-    estimate_spools, inspect_source, validate_output_serial,
+    HybridSpoolStore, HybridStats, JobId, LasFactory, NoClock, SerialOutput, SpoolEstimate, Step,
+    StepWindow, SteppedConversion, convert_serial, estimate_spools, inspect_source,
+    validate_output_serial,
 };
 use wasm_bindgen::{JsCast, prelude::*};
 use web_sys::Blob;
@@ -52,6 +53,19 @@ fn number(options: &JsValue, key: &str) -> Result<Option<f64>, JsValue> {
         .ok_or_else(|| JsValue::from_str(&format!("option {key} must be a non-negative number")))
 }
 
+/// The browser keeps its own cap on `spatialWorkers`, below the core's: every worker holds its own
+/// spools in a tab's memory (3.44 GiB of PSS with one, in M3b). The error is the core's text for 8.
+const MAX_BROWSER_SPATIAL_WORKERS: usize = 8;
+
+fn browser_spatial_workers(workers: usize) -> Result<usize, String> {
+    if !(1..=MAX_BROWSER_SPATIAL_WORKERS).contains(&workers) {
+        return Err(format!(
+            "spatial worker count must be between 1 and {MAX_BROWSER_SPATIAL_WORKERS}, got {workers}"
+        ));
+    }
+    Ok(workers)
+}
+
 /// Options V8 fixes: passing any of them is an error, never ignored.
 const REMOVED_OPTIONS: [&str; 5] = [
     "formatVersion",
@@ -88,10 +102,98 @@ fn parse_options(options: &JsValue) -> Result<ConvertOptions, JsValue> {
     let mut converted = ConvertOptions::with_memory_budget(max_error, memory).map_err(invalid)?;
     if let Some(workers) = number(options, "spatialWorkers")? {
         converted = converted
-            .with_spatial_workers(workers as usize)
+            .with_spatial_workers(
+                browser_spatial_workers(workers as usize)
+                    .map_err(|text| JsValue::from_str(&text))?,
+            )
             .map_err(invalid)?;
     }
     Ok(converted)
+}
+
+/// Reads a JS number that must be a whole number in `0..=max`; anything else is a thrown error.
+fn whole_number(name: &str, value: f64, max: u64) -> Result<u64, JsValue> {
+    if value.is_finite() && value >= 0.0 && value.fract() == 0.0 && value <= max as f64 {
+        return Ok(value as u64);
+    }
+    Err(JsValue::from_str(&format!(
+        "{name} must be a whole number between 0 and {max}"
+    )))
+}
+
+fn job_id(epoch: f64, index: f64) -> Result<JobId, JsValue> {
+    Ok(JobId {
+        epoch: whole_number("epoch", epoch, u32::MAX.into())? as u32,
+        index: whole_number("index", index, u32::MAX.into())? as u32,
+    })
+}
+
+/// Largest integer a JS number holds exactly.
+const MAX_SAFE_INTEGER: u64 = (1 << 53) - 1;
+
+/// Current size of this instance's linear memory in bytes.
+pub(crate) fn memory_bytes() -> f64 {
+    wasm_bindgen::memory()
+        .unchecked_into::<js_sys::WebAssembly::Memory>()
+        .buffer()
+        .unchecked_into::<js_sys::ArrayBuffer>()
+        .byte_length()
+        .into()
+}
+
+/// What a throwing progress callback threw, kept for the call that fails because of it.
+type Thrown = Rc<RefCell<Option<JsValue>>>;
+
+/// Turns progress events into calls of the host callback `{ stage, processedPoints, totalPoints }`;
+/// the callback may return `false` to stop the conversion. A callback that throws also stops it:
+/// the exception is kept in `thrown` for [`WasmCoreConverter::failure`].
+fn progress_reporter(
+    callback: Option<js_sys::Function>,
+    thrown: Thrown,
+) -> impl FnMut(ConversionProgress) -> bool {
+    move |progress| {
+        let Some(callback) = &callback else {
+            return true;
+        };
+        let event = js_sys::Object::new();
+        let fields = [
+            ("stage", JsValue::from_str(stage_name(progress.stage))),
+            (
+                "processedPoints",
+                JsValue::from_f64(progress.points_processed as f64),
+            ),
+            (
+                "totalPoints",
+                JsValue::from_f64(progress.total_points as f64),
+            ),
+        ];
+        for (key, value) in fields {
+            let _ = js_sys::Reflect::set(&event, &JsValue::from_str(key), &value);
+        }
+        match callback.call1(&JsValue::NULL, &event) {
+            Ok(keep) => keep != JsValue::FALSE,
+            Err(exception) => {
+                thrown.borrow_mut().get_or_insert(exception);
+                false
+            }
+        }
+    }
+}
+
+type Stepped = SteppedConversion<HybridSpoolStore<JsRamTier, JsPageTier>, OpfsWriter>;
+
+fn new_store(
+    host: &SpoolHost,
+    budget: u64,
+) -> Result<HybridSpoolStore<JsRamTier, JsPageTier>, JsValue> {
+    let host: &JsValue = host.as_ref();
+    HybridSpoolStore::new(
+        JsRamTier(host.clone().unchecked_into()),
+        JsPageTier(host.clone().unchecked_into()),
+        HybridConfig::web(budget),
+        false,
+    )
+    .map_err(|error| conversion_error("spool setup failed", &error))
 }
 
 /// Converts a LAS/LAZ Blob into the `.oct` / `.octattrs` pair behind two OPFS sync access handles.
@@ -103,7 +205,24 @@ pub struct WasmCoreConverter {
     options: ConvertOptions,
     spool_budget: u64,
     on_progress: Option<js_sys::Function>,
+    /// The exception `on_progress` threw, until the failing call reports it.
+    thrown: Thrown,
     spool_host: SpoolHost,
+    epoch: u32,
+    /// The conversion of the stepped API, between `plan()` and `finish()`.
+    stepped: Option<Stepped>,
+    /// What this converter was used for: it runs `convert()` or the stepped path, once.
+    run: Run,
+}
+
+/// The first call that claimed a converter; it never goes back to `Unused`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Run {
+    Unused,
+    Converted,
+    Planned,
+    /// `plan()` threw: the conversion does not exist.
+    PlanFailed,
 }
 
 #[expect(
@@ -132,6 +251,10 @@ impl WasmCoreConverter {
             geometry: geometry_handle,
             attributes: attributes_handle,
             on_progress,
+            thrown: Thrown::default(),
+            epoch: epoch(&options)?,
+            stepped: None,
+            run: Run::Unused,
         })
     }
 
@@ -154,40 +277,15 @@ impl WasmCoreConverter {
     /// holds the `HybridStats` counters). A full output or spill zone throws an `Error` named
     /// `QuotaExceededError`.
     pub fn convert(&mut self) -> Result<JsValue, JsValue> {
-        let callback = self.on_progress.clone();
-        let mut report = move |progress: ConversionProgress| -> bool {
-            let Some(callback) = &callback else {
-                return true;
-            };
-            let event = js_sys::Object::new();
-            let fields = [
-                ("stage", JsValue::from_str(stage_name(progress.stage))),
-                (
-                    "processedPoints",
-                    JsValue::from_f64(progress.points_processed as f64),
-                ),
-                (
-                    "totalPoints",
-                    JsValue::from_f64(progress.total_points as f64),
-                ),
-            ];
-            for (key, value) in fields {
-                let _ = js_sys::Reflect::set(&event, &JsValue::from_str(key), &value);
-            }
-            callback
-                .call1(&JsValue::NULL, &event)
-                .map_or(true, |keep| keep != JsValue::FALSE)
-        };
-        let factory = LasFactory::new(BlobBytes {
-            blob: self.input.clone(),
-        });
-        let store = HybridSpoolStore::new(
-            JsRamTier(self.spool_host.clone().unchecked_into()),
-            JsPageTier(self.spool_host.clone().unchecked_into()),
-            HybridConfig::web(self.spool_budget),
-            false,
-        )
-        .map_err(|error| conversion_error("spool setup failed", &error))?;
+        if self.run != Run::Unused {
+            return Err(JsValue::from_str(
+                "convert() needs a converter that was not used before",
+            ));
+        }
+        self.run = Run::Converted;
+        let mut report = self.reporter();
+        let factory = self.factory();
+        let store = new_store(&self.spool_host, self.spool_budget)?;
         let output = convert_serial(
             &factory,
             &store,
@@ -197,7 +295,198 @@ impl WasmCoreConverter {
             OpfsWriter::new(self.attributes.clone())?,
             &mut report,
         )
-        .map_err(|error| conversion_error("conversion failed", &error))?;
+        .map_err(|error| self.failure("conversion failed", &error))?;
+        self.publish(output, store.stats(), &mut report)
+    }
+
+    /// Plans the conversion and keeps it for the stepped calls below (the block pool of ADR 0063).
+    /// Throws if the converter was used before, by `plan()` or `convert()`.
+    pub fn plan(&mut self) -> Result<(), JsValue> {
+        if self.run != Run::Unused {
+            return Err(JsValue::from_str(
+                "plan() needs a converter that was not used before",
+            ));
+        }
+        self.run = Run::PlanFailed;
+        let conversion = self.plan_conversion()?;
+        self.stepped = Some(conversion);
+        self.run = Run::Planned;
+        Ok(())
+    }
+
+    /// The bytes a `WasmBlockWorker` is built from; an owned copy, so it can be transferred.
+    #[wasm_bindgen(js_name = workerContext)]
+    pub fn worker_context(&mut self) -> Result<js_sys::Uint8Array, JsValue> {
+        let mut bytes = Vec::new();
+        self.live()?
+            .worker_context(&mut bytes)
+            .map_err(|error| conversion_error("worker context failed", &error))?;
+        Ok(js_sys::Uint8Array::from(bytes.as_slice()))
+    }
+
+    /// The next block to prepare: `{ kind: "job", epoch, index, bytes }`, `{ kind: "wait" }` while
+    /// results must come back first, or `{ kind: "done" }`. At most `maxInFlight` jobs and about
+    /// `maxBytes` of them are out at once.
+    #[wasm_bindgen(js_name = nextJob)]
+    pub fn next_job(&mut self, max_in_flight: f64, max_bytes: f64) -> Result<JsValue, JsValue> {
+        let window = StepWindow {
+            max_in_flight: whole_number("maxInFlight", max_in_flight, u32::MAX.into())? as u32,
+            max_bytes: whole_number("maxBytes", max_bytes, MAX_SAFE_INTEGER)?,
+        };
+        let mut bytes = Vec::new();
+        let step = self
+            .live()?
+            .next_job(window, &mut bytes)
+            .map_err(|error| conversion_error("next job failed", &error))?;
+        let object = js_sys::Object::new();
+        let set = |key: &str, value: JsValue| js_sys::Reflect::set(&object, &key.into(), &value);
+        match step {
+            Step::Job(id) => {
+                set("kind", "job".into())?;
+                set("epoch", id.epoch.into())?;
+                set("index", id.index.into())?;
+                set("bytes", js_sys::Uint8Array::from(bytes.as_slice()).into())?;
+            }
+            Step::Wait => {
+                set("kind", "wait".into())?;
+            }
+            Step::Done => {
+                set("kind", "done".into())?;
+            }
+        }
+        Ok(object.into())
+    }
+
+    /// The only result `applyResult` accepts now, `{ epoch, index }`, or `undefined`.
+    pub fn cursor(&mut self) -> Result<JsValue, JsValue> {
+        let Some(id) = self.live()?.cursor() else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        let object = js_sys::Object::new();
+        js_sys::Reflect::set(&object, &"epoch".into(), &id.epoch.into())?;
+        js_sys::Reflect::set(&object, &"index".into(), &id.index.into())?;
+        Ok(object.into())
+    }
+
+    /// Writes the block of job `(epoch, index)` from the bytes a worker prepared. It must be the
+    /// job `cursor()` names; any error ends the conversion.
+    #[wasm_bindgen(js_name = applyResult)]
+    pub fn apply_result(&mut self, epoch: f64, index: f64, bytes: &[u8]) -> Result<(), JsValue> {
+        let id = job_id(epoch, index)?;
+        let mut report = self.reporter();
+        self.live()?
+            .apply_result(id, bytes, &mut report)
+            .map_err(|error| self.failure("applying a block failed", &error))
+    }
+
+    /// Prepares and writes the next block on this instance: `"job"`, or `"done"` after the last.
+    #[wasm_bindgen(js_name = stepInline)]
+    pub fn step_inline(&mut self) -> Result<String, JsValue> {
+        let mut report = self.reporter();
+        match self
+            .live()?
+            .step_inline(&mut report)
+            .map_err(|error| self.failure("conversion failed", &error))?
+        {
+            Step::Job(_) => Ok("job".to_owned()),
+            Step::Done => Ok("done".to_owned()),
+            Step::Wait => Err(JsValue::from_str("stepInline cannot wait for results")),
+        }
+    }
+
+    /// A worker failed on job `(epoch, index)`: the conversion is dead and `finish` throws.
+    pub fn fail(&mut self, epoch: f64, index: f64) -> Result<(), JsValue> {
+        let id = job_id(epoch, index)?;
+        self.live()?
+            .fail(id)
+            .map_err(|error| conversion_error("worker failure rejected", &error))
+    }
+
+    /// Flushes and validates the output like `convert()` and returns its summary. Consumes the
+    /// conversion: every later stepped call throws.
+    pub fn finish(&mut self) -> Result<JsValue, JsValue> {
+        let conversion = self.live()?;
+        let stats = conversion.store().stats();
+        let conversion = self
+            .stepped
+            .take()
+            .ok_or_else(|| JsValue::from_str("the conversion is finished"))?;
+        let output = conversion
+            .finish()
+            .map_err(|error| self.failure("conversion failed", &error))?;
+        let mut report = self.reporter();
+        self.publish(output, stats, &mut report)
+    }
+
+    /// Current size of this instance's wasm memory in bytes.
+    #[wasm_bindgen(js_name = memoryBytes)]
+    pub fn memory_bytes(&self) -> f64 {
+        memory_bytes()
+    }
+}
+
+impl WasmCoreConverter {
+    fn reporter(&self) -> impl FnMut(ConversionProgress) -> bool + use<> {
+        progress_reporter(self.on_progress.clone(), self.thrown.clone())
+    }
+
+    /// The error a failed core call throws: the exception `on_progress` threw when that is what
+    /// stopped the conversion (so it is never reported as a plain cancellation), else
+    /// [`conversion_error`].
+    fn failure(&self, context: &str, error: &ConvertError) -> JsValue {
+        let Some(exception) = self.thrown.borrow_mut().take() else {
+            return conversion_error(context, error);
+        };
+        let original = exception
+            .dyn_ref::<js_sys::Error>()
+            .map(|error| String::from(error.message()))
+            .or_else(|| exception.as_string())
+            .unwrap_or_else(|| format!("{exception:?}"));
+        js_sys::Error::new(&format!("onProgress threw: {original}")).into()
+    }
+
+    fn factory(&self) -> LasFactory<BlobBytes> {
+        LasFactory::new(BlobBytes {
+            blob: self.input.clone(),
+        })
+    }
+
+    fn plan_conversion(&self) -> Result<Stepped, JsValue> {
+        let mut report = self.reporter();
+        let store = new_store(&self.spool_host, self.spool_budget)?;
+        SteppedConversion::plan(
+            &self.factory(),
+            store,
+            &NoClock,
+            self.options,
+            OpfsWriter::new(self.geometry.clone())?,
+            OpfsWriter::new(self.attributes.clone())?,
+            self.epoch,
+            &mut report,
+        )
+        .map_err(|error| self.failure("conversion failed", &error))
+    }
+
+    fn live(&mut self) -> Result<&mut Stepped, JsValue> {
+        let message = match self.run {
+            Run::Unused => "plan() has not been called",
+            Run::Converted => "this converter ran convert(), not the stepped path",
+            Run::Planned => "the conversion is finished",
+            Run::PlanFailed => "plan() failed: there is no conversion",
+        };
+        self.stepped
+            .as_mut()
+            .ok_or_else(|| JsValue::from_str(message))
+    }
+
+    /// Flushes the written pair, validates it by reading the handles back and builds the summary
+    /// of `convert()` and `finish()`.
+    fn publish(
+        &self,
+        output: SerialOutput<OpfsWriter>,
+        stats: HybridStats,
+        report: &mut dyn FnMut(ConversionProgress) -> bool,
+    ) -> Result<JsValue, JsValue> {
         let (mut geometry, mut attributes) = (output.geometry, output.attributes);
         std::io::Write::flush(&mut geometry)
             .and_then(|()| std::io::Write::flush(&mut attributes))
@@ -206,9 +495,9 @@ impl WasmCoreConverter {
             OpfsReader::new(self.geometry.clone()),
             OpfsReader::new(self.attributes.clone()),
             &output.plan,
-            &mut report,
+            report,
         )
-        .map_err(|error| conversion_error("output validation failed", &error))?;
+        .map_err(|error| self.failure("output validation failed", &error))?;
         let result = js_sys::Object::new();
         js_sys::Reflect::set(
             &result,
@@ -220,9 +509,17 @@ impl WasmCoreConverter {
             &"blockCount".into(),
             &JsValue::from_f64(output.plan.block_count as f64),
         )?;
-        js_sys::Reflect::set(&result, &"spool".into(), &stats_object(store.stats())?)?;
+        js_sys::Reflect::set(&result, &"spool".into(), &stats_object(stats)?)?;
         Ok(result.into())
     }
+}
+
+/// The `epoch` option: the number that tags this conversion's jobs (default 0).
+fn epoch(options: &JsValue) -> Result<u32, JsValue> {
+    let Some(value) = number(options, "epoch")? else {
+        return Ok(0);
+    };
+    Ok(whole_number("option epoch", value, u32::MAX.into())? as u32)
 }
 
 /// Spool RAM retained before spilling when the host gives no `spoolBudgetBytes`.
@@ -302,3 +599,7 @@ fn stage_name(stage: ConversionStage) -> &'static str {
         ConversionStage::Complete => "complete",
     }
 }
+
+#[cfg(test)]
+#[path = "core_convert_tests.rs"]
+mod tests;

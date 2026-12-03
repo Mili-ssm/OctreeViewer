@@ -260,3 +260,211 @@ fn serial_validation_reports_progress_and_honours_cancellation() {
     .unwrap_err();
     assert!(matches!(error, ConvertError::Cancelled { .. }));
 }
+
+/// The converter driven by `SteppedConversion` one inline block at a time, as `convert_serial` does.
+fn run_stepped(
+    input: &std::path::Path,
+    options: ConvertOptions,
+    on_progress: &mut dyn FnMut(viewer_convert_core::ConversionProgress) -> bool,
+) -> viewer_convert_core::SerialOutput<std::io::Cursor<Vec<u8>>> {
+    use std::io::Cursor;
+    use viewer_convert_core::{
+        LasFactory, MemBytes, MemSpoolStore, NoClock, Step, SteppedConversion,
+    };
+    let factory = LasFactory::new(MemBytes(fs::read(input).unwrap().into()));
+    let mut conversion = SteppedConversion::plan(
+        &factory,
+        MemSpoolStore::new(false),
+        &NoClock,
+        options,
+        Cursor::new(Vec::new()),
+        Cursor::new(Vec::new()),
+        7,
+        on_progress,
+    )
+    .unwrap();
+    let mut index = 0;
+    loop {
+        match conversion.step_inline(on_progress).unwrap() {
+            Step::Job(id) => {
+                assert_eq!((id.epoch, id.index), (7, index));
+                index += 1;
+            }
+            Step::Wait => panic!("inline stepping never waits"),
+            Step::Done => break,
+        }
+    }
+    assert_eq!(
+        conversion.step_inline(on_progress).unwrap(),
+        Step::Done,
+        "Done is sticky"
+    );
+    let stats = conversion.store().stats();
+    assert_eq!((stats.live_spools, stats.live_bytes), (0, 0));
+    conversion.finish().unwrap()
+}
+
+#[test]
+fn stepping_inline_matches_the_pinned_bytes() {
+    let expected = [
+        (
+            "fs_e430_n4008_18",
+            "bf05ba27f080bbb0d59bcc59d60c1f306dc4041e9dbb578ca574a136dcf6a640",
+            "88290810d348f45432e25c6e52d2e7901abf6ffc227b8b5b391783a365f3befc",
+        ),
+        (
+            "fs_e432_n4002_18",
+            "b39acec544853f99898a4d8c29fb975daa1cd4578e4fd5142ddbf0e504f36af9",
+            "cae9edbb98ad143870e747c5327f4becfa5b4136b1e20d0e3206a7f2ab6cd90e",
+        ),
+    ];
+    for (name, oct, attrs) in expected {
+        let input = workspace_path(&format!("data/samples/{name}.las"));
+        let output = run_stepped(&input, ConvertOptions::default(), &mut |_| true);
+        assert_eq!(
+            sha256_hex(&output.geometry.into_inner()),
+            oct,
+            "{name} .oct"
+        );
+        assert_eq!(
+            sha256_hex(&output.attributes.into_inner()),
+            attrs,
+            "{name} .octattrs"
+        );
+    }
+}
+
+fn progress_trace(events: &[viewer_convert_core::ConversionProgress]) -> String {
+    use std::fmt::Write;
+    events.iter().fold(String::new(), |mut text, event| {
+        writeln!(
+            text,
+            "{:?} {} {} {}",
+            event.stage, event.points_processed, event.total_points, event.bytes_written
+        )
+        .unwrap();
+        text
+    })
+}
+
+/// Events of `convert_serial` on the small sample with 4096-point leaves, captured before it ran
+/// on the stepped conversion: stage runs, the ends of the block stage and a hash of every event.
+#[test]
+fn stepping_inline_reports_the_same_progress() {
+    use std::io::Cursor;
+    use viewer_convert_core::{LasFactory, MemBytes, MemSpoolStore, NoClock, convert_serial};
+    let input = workspace_path("data/samples/fs_e430_n4008_18.las");
+    let options = leaf_new(4096, 0.01).unwrap();
+
+    let mut stepped = Vec::new();
+    run_stepped(&input, options, &mut |event| {
+        stepped.push(event);
+        true
+    });
+    let mut serial = Vec::new();
+    let factory = LasFactory::new(MemBytes(fs::read(&input).unwrap().into()));
+    convert_serial(
+        &factory,
+        &MemSpoolStore::new(false),
+        &NoClock,
+        options,
+        Cursor::new(Vec::new()),
+        Cursor::new(Vec::new()),
+        &mut |event| {
+            serial.push(event);
+            true
+        },
+    )
+    .unwrap();
+    assert_eq!(progress_trace(&stepped), progress_trace(&serial));
+
+    let mut runs: Vec<(String, usize)> = Vec::new();
+    for event in &serial {
+        let stage = format!("{:?}", event.stage);
+        match runs.last_mut() {
+            Some((last, count)) if *last == stage => *count += 1,
+            _ => runs.push((stage, 1)),
+        }
+    }
+    let runs: Vec<(&str, usize)> = runs.iter().map(|(s, n)| (s.as_str(), *n)).collect();
+    assert_eq!(
+        runs,
+        [
+            ("InspectingInput", 1),
+            ("PlanningMetadata", 1),
+            ("PlanningSpatialIndex", 28),
+            ("BuildingSpatialHierarchy", 1247),
+            ("ReadingAndWritingBlocks", 163),
+        ]
+    );
+    let trace = progress_trace(&serial);
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines.len(), 1440);
+    assert_eq!(lines[0], "InspectingInput 0 0 0");
+    assert_eq!(lines[1], "PlanningMetadata 0 111190 0");
+    assert_eq!(lines[1440 - 163], "ReadingAndWritingBlocks 0 111190 0");
+    assert_eq!(lines[1439], "ReadingAndWritingBlocks 111190 111190 0");
+    assert_eq!(
+        sha256_hex(trace.as_bytes()),
+        "fdf9845351de3a4b270c9db0226aaffa57806d3d7d8bfef561176c9638382f8d"
+    );
+}
+
+/// Cancelling after the first written block ends `convert_serial` at once and kills a stepped
+/// conversion: no more events, no more writes.
+#[test]
+fn cancelling_the_block_stage_stops_the_conversion() {
+    use std::io::Cursor;
+    use viewer_convert_core::{
+        ConversionStage, LasFactory, MemBytes, MemSpoolStore, NoClock, SteppedConversion,
+        convert_serial,
+    };
+    let input = workspace_path("data/samples/fs_e430_n4008_18.las");
+    let options = leaf_new(4096, 0.01).unwrap();
+    let bytes = fs::read(&input).unwrap();
+
+    let factory = LasFactory::new(MemBytes(bytes.clone().into()));
+    let mut cancelled = false;
+    let mut after_cancel = 0;
+    let result = convert_serial(
+        &factory,
+        &MemSpoolStore::new(false),
+        &NoClock,
+        options,
+        Cursor::new(Vec::new()),
+        Cursor::new(Vec::new()),
+        &mut |event| {
+            if cancelled {
+                after_cancel += 1;
+            } else if event.stage == ConversionStage::ReadingAndWritingBlocks
+                && event.points_processed > 0
+            {
+                cancelled = true;
+                return false;
+            }
+            true
+        },
+    );
+    assert!(matches!(result, Err(ConvertError::Cancelled { .. })));
+    assert!(cancelled);
+    assert_eq!(after_cancel, 0, "events after the cancelling one");
+
+    let factory = LasFactory::new(MemBytes(bytes.into()));
+    let mut conversion = SteppedConversion::plan(
+        &factory,
+        MemSpoolStore::new(false),
+        &NoClock,
+        options,
+        Cursor::new(Vec::new()),
+        Cursor::new(Vec::new()),
+        7,
+        &mut |_| true,
+    )
+    .unwrap();
+    let error = conversion.step_inline(&mut |_| false).unwrap_err();
+    assert!(matches!(error, ConvertError::Cancelled { .. }));
+    let again = conversion.step_inline(&mut |_| true).unwrap_err();
+    assert!(matches!(again, ConvertError::PoolProtocol { .. }));
+    let finish = conversion.finish().err().unwrap();
+    assert!(matches!(finish, ConvertError::PoolProtocol { .. }));
+}

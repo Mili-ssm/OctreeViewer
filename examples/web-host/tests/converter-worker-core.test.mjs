@@ -6,14 +6,28 @@ import { test } from "node:test";
 // The worker is evaluated the way package-local.py ships it: spool-tiers inlined, imports removed.
 const spoolTiers = (await readFile(new URL("../spool-tiers.mjs", import.meta.url), "utf8"))
     .replace(/^export /gm, "");
-const source = spoolTiers + "\n" + (await readFile(new URL("../converter-worker.js", import.meta.url), "utf8"))
+const blockPool = (await readFile(new URL("../block-pool.mjs", import.meta.url), "utf8")).replace(/^export /gm, "");
+const source = spoolTiers + "\n" + blockPool + "\n" + (await readFile(new URL("../converter-worker.js", import.meta.url), "utf8"))
     .replace(/^import .*\n/gm, "");
 
 async function run({
     fail = null, zones = 2, quota = null, opfs = true, userAgent = "Chrome", persist = undefined,
-    estimate = {}, options = { maxError: 0.5 },
+    estimate = {}, options = { maxError: 0.5 }, nestedWorkers = true, cores = 8, jobs = 3, failJob = null,
 } = {}) {
     const messages = [], handles = [], removed = [], events = [], seen = {};
+    const spawned = [];
+    // A block worker that answers the pool protocol; job `failJob` (if any) reports an error.
+    class FakeBlockWorker {
+        constructor() { this.listeners = {}; this.terminated = false; spawned.push(this); }
+        addEventListener(name, callback) { (this.listeners[name] ??= []).push(callback); }
+        terminate() { this.terminated = true; }
+        emit(data) { queueMicrotask(() => { if (!this.terminated) for (const cb of this.listeners.message ?? []) cb({ data }); }); }
+        postMessage(message) {
+            if (message.type === "init") this.emit({ type: "ready" });
+            else if (message.index === failJob) this.emit({ type: "error", epoch: message.epoch, index: message.index, message: "block 1 exploded" });
+            else this.emit({ type: "result", epoch: message.epoch, index: message.index, bytes: new Uint8Array([message.index]) });
+        }
+    }
     let receive;
     const directory = {
         async getFileHandle(name) {
@@ -43,7 +57,19 @@ async function run({
             Object.assign(seen, { options, spoolHost, zoneCount: spoolHost.zoneCount });
             this.onProgress = onProgress;
         }
+        // The stepped path: `jobs` blocks, applied in plan order.
+        plan() { events.push("plan"); this.issued = 0; this.applied = 0; }
+        workerContext() { return new Uint8Array([7]); }
+        nextJob() {
+            if (this.issued < jobs) return { kind: "job", epoch: 0, index: this.issued, bytes: new Uint8Array([this.issued++]) };
+            return { kind: this.applied === jobs ? "done" : "wait" };
+        }
+        cursor() { return this.applied < this.issued ? { epoch: 0, index: this.applied } : undefined; }
+        applyResult(_epoch, index) { assert.equal(index, this.applied); this.applied += 1; }
+        fail(_epoch, index) { events.push(`fail:${index}`); }
+        finish() { events.push("finish"); return { pointCount: "2", blockCount: jobs, spool: { spilledBytes: 7 } }; }
         convert() {
+            events.push("convert");
             this.onProgress({ stage: "writing", processedPoints: 1, totalPoints: 2 });
             if (fail) throw fail;
             if (!opfs) {
@@ -62,10 +88,14 @@ async function run({
         messages.push(message);
         events.push(`post:${message.type}`);
     };
-    vm.runInNewContext(source, {
-        self: { addEventListener(_name, callback) { receive = callback; }, postMessage: post },
+    const scope = {
+        self: {
+            addEventListener(_name, callback) { receive = callback; }, postMessage: post,
+            location: { href: "http://host/examples/web-host/converter-worker.js" },
+        },
         navigator: {
             userAgent,
+            hardwareConcurrency: cores,
             storage: {
                 async getDirectory() {
                     if (!opfs) throw new DOMException("denied", "SecurityError");
@@ -75,13 +105,17 @@ async function run({
                 ...(persist === undefined ? {} : { async persist() { events.push("persist"); return persist; } }),
             },
         },
-        TextEncoder, Uint8Array, Blob,
+        TextEncoder, Uint8Array, Blob, URL, AbortController, queueMicrotask, clearTimeout,
         crypto: { randomUUID: () => "core-pair" }, performance, setTimeout, Date, DOMException,
+        fetch: async () => ({ ok: true, clone() { return this; } }),
+        WebAssembly: { compileStreaming: async () => ({ compiled: true }) },
         init: async () => {}, WasmCoreConverter: CoreConverter,
-    });
+        ...(nestedWorkers ? { Worker: FakeBlockWorker } : {}),
+    };
+    vm.runInNewContext(source, scope);
     receive({ data: { type: "convert", engine: "core", options, file: { name: "source.las" } } });
     for (let i = 0; i < 20; i++) await new Promise(setImmediate);
-    return { messages, handles, removed, events, seen };
+    return { messages, handles, removed, events, seen, spawned, scope };
 }
 
 const output = ["conversion-core-pair.oct.partial", "conversion-core-pair.octattrs.partial"];
@@ -190,4 +224,68 @@ test("Chrome reporting 10 GiB is not rejected for a 15 GiB need", async () => {
     assert.ok(events.includes("persist"));
     assert.ok(messages.some((message) => message.type === "complete"));
     assert.ok(!messages.some((message) => message.type === "error"));
+});
+
+test("block_workers_one_keeps_the_single_call", async () => {
+    for (const options of [{ maxError: 0.5 }, { maxError: 0.5, blockWorkers: 1 }]) {
+        const { messages, events, spawned } = await run({ options });
+        assert.equal(events.filter((event) => event === "convert").length, 1);
+        assert.ok(!events.includes("plan") && !events.includes("finish"));
+        assert.equal(spawned.length, 0);
+        assert.equal(messages.find((message) => message.type === "complete").blockWorkers, 1);
+        assert.ok(!messages.some((message) => message.type === "warning"));
+    }
+});
+
+test("block_workers_two_plans_runs_the_pool_and_finishes", async () => {
+    const { messages, events, spawned } = await run({ options: { maxError: 0.5, blockWorkers: 2 } });
+    assert.ok(!events.includes("convert"));
+    assert.ok(events.indexOf("plan") < events.indexOf("finish"));
+    assert.equal(spawned.length, 2);
+    assert.ok(spawned.every((worker) => worker.terminated));
+    const done = messages.find((message) => message.type === "complete");
+    assert.equal(done.blockWorkers, 2);
+    assert.equal(done.blocks, 3);
+    assert.ok(!messages.some((message) => message.type === "warning" || message.type === "error"));
+});
+
+test("a_pool_failure_closes_handles_and_removes_partials", async () => {
+    const { messages, handles, removed, events, spawned, scope } = await run({ options: { maxError: 0.5, blockWorkers: 2 }, failJob: 1 });
+    assert.equal(messages.find((message) => message.type === "error").message, "block 1 exploded");
+    assert.ok(!messages.some((message) => message.type === "complete"));
+    assert.ok(events.includes("fail:1"));
+    assert.ok(handles.every((handle) => handle.closed));
+    assert.deepEqual([...removed].sort(), [...output, ...zoneNames(2)].sort());
+    assert.ok(spawned.every((worker) => worker.terminated));
+    // The shared cleanup is safe to call again (the Task 11 harness calls it too).
+    const session = scope.createSession();
+    let frees = 0, closes = 0;
+    session.converter = { free() { frees += 1; } };
+    session.handles.push({ close() { closes += 1; } });
+    await scope.cleanup(session);
+    await scope.cleanup(session);
+    assert.deepEqual([frees, closes, session.abort.signal.aborted], [1, 1, true]);
+});
+
+test("an_effective_count_below_the_request_posts_a_warning", async () => {
+    const fewCores = await run({ options: { maxError: 0.5, blockWorkers: 4 }, cores: 2 });
+    const warning = fewCores.messages.find((message) => message.type === "warning");
+    assert.match(warning.message, /1 block worker instead of the 4 requested/);
+    assert.equal(fewCores.messages.find((message) => message.type === "complete").blockWorkers, 1);
+    assert.ok(fewCores.events.includes("convert"));
+    const noNested = await run({ options: { maxError: 0.5, blockWorkers: 2 }, nestedWorkers: false });
+    assert.match(noNested.messages.find((message) => message.type === "warning").message, /1 block worker instead of the 2 requested/);
+    assert.ok(noNested.messages.some((message) => message.type === "complete"));
+    const fewer = await run({ options: { maxError: 0.5, blockWorkers: 8 }, cores: 3 });
+    assert.match(fewer.messages.find((message) => message.type === "warning").message, /2 block workers instead of the 8 requested/);
+    assert.equal(fewer.messages.find((message) => message.type === "complete").blockWorkers, 2);
+});
+
+test("an invalid blockWorkers is an option error before any file is touched", async () => {
+    for (const blockWorkers of [0, 1.5, "2", -1]) {
+        const { messages, handles, seen } = await run({ options: { blockWorkers } });
+        assert.match(messages.find((message) => message.type === "error").message, /option blockWorkers must be a whole number of 1 or more/);
+        assert.equal(seen.constructed, undefined);
+        assert.equal(handles.length, 0);
+    }
 });

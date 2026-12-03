@@ -1,9 +1,16 @@
 //! `HybridSpoolStore`: the `SpoolStore` contract over a RAM tier and a page tier.
 //!
+//! Every spool except `SOURCE` stores byte-plane LZ4 frames (see `spool_frame`), encoded at
+//! append, so the tiers, the RAM budget and the spill counters see compressed bytes; `SOURCE`
+//! stays raw. `Spool::stored_len` is the physical length every tier works with, `logical_len` the
+//! one the `SpoolStore` API reports. Readers walk frames by logical offset through the shared
+//! `FrameReader`.
+//!
 //! A spool is a list of RAM segments that doubles from `SEGMENT_MIN_BYTES` to
 //! `SEGMENT_MAX_BYTES`; closing trims the last one. The RAM budget compares the sum of segment
-//! capacities, not payload. Readers pin their spool (`delete` fails while one is alive) and copy
-//! at most one I/O buffer per `read`, so no tier ever materialises a whole extent.
+//! capacities, not payload. Readers pin their spool (`delete` fails while one is alive) and decode
+//! one frame (at most `MAX_FRAME_RECORDS` records) per reader, so no tier ever materialises a
+//! whole extent.
 //!
 //! When the retained RAM exceeds the budget, whole spools are spilled to pages (see
 //! `Inner::spill_over_budget`). A spilled spool that is still open keeps a RAM tail of exactly
@@ -22,9 +29,12 @@ use super::{
 };
 use crate::{
     error::ConvertError,
-    pipeline::spool_store::{
-        LedgerTotals, Phase, SPOOL_IO_BUFFER_BYTES, SpoolAccounting, SpoolExtent, SpoolId,
-        SpoolStore, entry_in, lifecycle_error, lock,
+    pipeline::{
+        spool_frame::{FrameEncoder, FrameReader, ReadAt, index_start, stored_span},
+        spool_store::{
+            LedgerTotals, Phase, SPOOL_IO_BUFFER_BYTES, SpoolAccounting, SpoolExtent, SpoolId,
+            SpoolStore, StoredExtent, StoredRead, entry_in, lifecycle_error, lock,
+        },
     },
 };
 
@@ -72,11 +82,26 @@ struct Segment {
     start: u64,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent lifecycle flags (framed, spilled, hinted, failed), each read on its own"
+)]
 struct Spool {
     phase: Phase,
     /// RAM segments; for a spilled spool only its tail (a single page-sized segment).
     segments: Vec<Segment>,
-    len: u64,
+    /// Bytes held by the tiers (encoded frames; raw for `SOURCE`).
+    stored_len: u64,
+    /// Bytes appended, as the `SpoolStore` API sees them (including the `carry`).
+    logical_len: u64,
+    /// `SOURCE` is raw and has no frames.
+    framed: bool,
+    record_bytes: usize,
+    /// Appended bytes that do not yet fill a record (framed spools only).
+    carry: Vec<u8>,
+    frames: u64,
+    /// `(logical, stored)` offset of the start of frames 0, 64, 128, ...
+    sparse_index: Vec<(u64, u64)>,
     pins: u32,
     spilled: bool,
     /// Pages holding the first `paged_len` bytes (all full but the last one of a closed spool).
@@ -85,14 +110,22 @@ struct Spool {
     retained_hint: bool,
     rank_hint: Option<u32>,
     closed_seq: u64,
+    /// An append failed midway: the spool can only be deleted.
+    failed: bool,
 }
 
 impl Spool {
-    fn new() -> Self {
+    fn new(framed: bool, record_bytes: usize) -> Self {
         Self {
             phase: Phase::Open,
             segments: Vec::new(),
-            len: 0,
+            stored_len: 0,
+            logical_len: 0,
+            framed,
+            record_bytes,
+            carry: Vec::new(),
+            frames: 0,
+            sparse_index: Vec::new(),
             pins: 0,
             spilled: false,
             pages: Vec::new(),
@@ -100,7 +133,21 @@ impl Spool {
             retained_hint: false,
             rank_hint: None,
             closed_seq: 0,
+            failed: false,
         }
+    }
+}
+
+/// Refuses every use of a spool whose append failed, whatever its phase.
+fn ensure_sound(
+    spools: &HashMap<SpoolId, Spool>,
+    id: SpoolId,
+    operation: &str,
+) -> Result<(), ConvertError> {
+    if spools.get(&id).is_some_and(|spool| spool.failed) {
+        Err(lifecycle_error(id, operation, "an earlier write failed"))
+    } else {
+        Ok(())
     }
 }
 
@@ -114,6 +161,12 @@ struct State {
     written: u64,
     live_payload: u64,
     peak_payload: u64,
+    /// The same three counters over stored bytes.
+    physical_written: u64,
+    live_physical: u64,
+    peak_physical: u64,
+    /// Scratch for the frames of one append; bounded by one encode batch plus one frame.
+    encoded: Vec<u8>,
     ram_retained: u64,
     ram_peak: u64,
     over_budget_peak: u64,
@@ -146,10 +199,16 @@ impl State {
         Ok(SegmentKey(key))
     }
 
-    fn count_written(&mut self, n: usize) {
+    fn count_logical(&mut self, n: usize) {
         self.written += n as u64;
         self.live_payload += n as u64;
         self.peak_payload = self.peak_payload.max(self.live_payload);
+    }
+
+    fn count_stored(&mut self, n: usize) {
+        self.physical_written += n as u64;
+        self.live_physical += n as u64;
+        self.peak_physical = self.peak_physical.max(self.live_physical);
     }
 
     /// The next spool to spill: closed `retained` spools (largest first), closed spools with a
@@ -159,15 +218,17 @@ impl State {
         let page = u64::from(self.page_bytes);
         self.spools
             .iter()
-            .filter(|(_, s)| s.pins == 0 && !s.spilled && s.len > 0 && !s.segments.is_empty())
+            .filter(|(_, s)| {
+                s.pins == 0 && !s.spilled && s.stored_len > 0 && !s.segments.is_empty()
+            })
             .filter_map(|(id, s)| {
                 let key = match s.phase {
-                    Phase::Closed if s.retained_hint => (0, u64::MAX - s.len),
+                    Phase::Closed if s.retained_hint => (0, u64::MAX - s.stored_len),
                     Phase::Closed if s.rank_hint.is_some() => {
                         (1, u64::MAX - u64::from(s.rank_hint.unwrap_or(0)))
                     }
                     Phase::Closed => (2, s.closed_seq),
-                    Phase::Open if s.len >= page => (3, u64::MAX - s.len),
+                    Phase::Open if s.stored_len >= page => (3, u64::MAX - s.stored_len),
                     _ => return None,
                 };
                 Some((key, *id))
@@ -233,6 +294,10 @@ impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> HybridSpoolStore<R, P>
                     written: 0,
                     live_payload: 0,
                     peak_payload: 0,
+                    physical_written: 0,
+                    live_physical: 0,
+                    peak_physical: 0,
+                    encoded: Vec::new(),
                     ram_retained: 0,
                     ram_peak: 0,
                     over_budget_peak: 0,
@@ -414,7 +479,7 @@ impl<R: RamTier, P: PageTier> Inner<R, P> {
         let mut staging = lock(&self.staging);
         let page_bytes = u64::from(state.page_bytes);
         let spool = &state.spools[&id];
-        let (len, open) = (spool.len, spool.phase == Phase::Open);
+        let (len, open) = (spool.stored_len, spool.phase == Phase::Open);
         let page_count = if open {
             len / page_bytes
         } else {
@@ -508,9 +573,9 @@ impl<R: RamTier, P: PageTier> Inner<R, P> {
         let n = ((tail.capacity - tail.used) as usize).min(rest.len());
         self.ram.write(tail.key, tail.used, &rest[..n])?;
         tail.used += n as u32;
-        spool.len += n as u64;
+        spool.stored_len += n as u64;
         let full = tail.used == tail.capacity;
-        state.count_written(n);
+        state.count_stored(n);
         if full {
             self.push_tail_page(state, id, capacity as usize)?;
             let spool = state.spools.get_mut(&id).expect("spool exists");
@@ -521,38 +586,18 @@ impl<R: RamTier, P: PageTier> Inner<R, P> {
         Ok(n)
     }
 
-    /// Closes a spilled spool: the partial tail becomes the last page and the tail is freed.
-    fn close_spilled(&self, state: &mut State, id: SpoolId) -> Result<(), ConvertError> {
-        let used = state.spools[&id].segments.last().map_or(0, |s| s.used);
-        if used > 0 {
-            self.push_tail_page(state, id, used as usize)?;
-        }
-        let tail = std::mem::take(&mut state.spools.get_mut(&id).expect("spool exists").segments);
-        self.free_segments(state, tail)
-    }
-}
-
-impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> SpoolStore for HybridSpoolStore<R, P> {
-    type Reader = HybridReader<R, P>;
-
-    fn create(&self, id: SpoolId, _record_bytes: usize) -> Result<(), ConvertError> {
-        let mut state = lock(&self.inner.state);
-        if state.spools.contains_key(&id) {
-            return Err(lifecycle_error(id, "create", "id was already used"));
-        }
-        state.spools.insert(id, Spool::new());
-        Ok(())
-    }
-
-    fn append(&self, id: SpoolId, bytes: &[u8]) -> Result<(), ConvertError> {
-        let mut guard = lock(&self.inner.state);
-        let state = &mut *guard;
-        entry_in(&mut state.spools, id, "append", Phase::Open, |s| s.phase)?;
+    /// Appends already encoded bytes to an open spool, through the RAM segments or the spilled tail.
+    fn append_stored(
+        &self,
+        state: &mut State,
+        id: SpoolId,
+        bytes: &[u8],
+    ) -> Result<(), ConvertError> {
         let mut rest = bytes;
         while !rest.is_empty() {
             let spool = &state.spools[&id];
             if spool.spilled {
-                let n = self.inner.append_tail(state, id, rest)?;
+                let n = self.append_tail(state, id, rest)?;
                 rest = &rest[n..];
                 continue;
             }
@@ -560,9 +605,9 @@ impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> SpoolStore for HybridS
                 let capacity = spool.segments.last().map_or(SEGMENT_MIN_BYTES, |s| {
                     s.capacity.saturating_mul(2).min(SEGMENT_MAX_BYTES)
                 });
-                let start = spool.len;
+                let start = spool.stored_len;
                 let key = state.take_key()?;
-                if let Err(error) = self.inner.ram.alloc(key, capacity) {
+                if let Err(error) = self.ram.alloc(key, capacity) {
                     state.free_keys.push(key.0);
                     return Err(alloc_error(capacity, &error));
                 }
@@ -579,27 +624,112 @@ impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> SpoolStore for HybridS
                         start,
                     });
                 // The spool itself may be the victim, so re-read its state.
-                self.inner.spill_over_budget(state)?;
+                self.spill_over_budget(state)?;
                 continue;
             }
             let spool = state.spools.get_mut(&id).expect("spool exists");
             let segment = spool.segments.last_mut().expect("a segment exists");
             let n = ((segment.capacity - segment.used) as usize).min(rest.len());
-            self.inner
-                .ram
-                .write(segment.key, segment.used, &rest[..n])?;
+            self.ram.write(segment.key, segment.used, &rest[..n])?;
             segment.used += n as u32;
-            spool.len += n as u64;
-            state.count_written(n);
+            spool.stored_len += n as u64;
+            state.count_stored(n);
             rest = &rest[n..];
         }
+        Ok(())
+    }
+
+    /// Closes a spilled spool: the partial tail becomes the last page and the tail is freed.
+    fn close_spilled(&self, state: &mut State, id: SpoolId) -> Result<(), ConvertError> {
+        let used = state.spools[&id].segments.last().map_or(0, |s| s.used);
+        if used > 0 {
+            self.push_tail_page(state, id, used as usize)?;
+        }
+        let tail = std::mem::take(&mut state.spools.get_mut(&id).expect("spool exists").segments);
+        self.free_segments(state, tail)
+    }
+}
+
+impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> SpoolStore for HybridSpoolStore<R, P> {
+    type Reader = HybridReader<R, P>;
+
+    fn create(&self, id: SpoolId, record_bytes: usize) -> Result<(), ConvertError> {
+        if record_bytes == 0 {
+            return Err(lifecycle_error(
+                id,
+                "create",
+                "record size must be positive",
+            ));
+        }
+        let mut state = lock(&self.inner.state);
+        if state.spools.contains_key(&id) {
+            return Err(lifecycle_error(id, "create", "id was already used"));
+        }
+        state
+            .spools
+            .insert(id, Spool::new(id != SpoolId::SOURCE, record_bytes));
+        Ok(())
+    }
+
+    fn append(&self, id: SpoolId, bytes: &[u8]) -> Result<(), ConvertError> {
+        let mut guard = lock(&self.inner.state);
+        let state = &mut *guard;
+        ensure_sound(&state.spools, id, "append")?;
+        let spool = entry_in(&mut state.spools, id, "append", Phase::Open, |s| s.phase)?;
+        let added = bytes.len() as u64;
+        spool
+            .logical_len
+            .checked_add(added)
+            .ok_or(ConvertError::SizeOverflow)?;
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        if !spool.framed {
+            self.inner.append_stored(state, id, bytes)?;
+            state.spools.get_mut(&id).expect("spool exists").logical_len += added;
+            state.count_logical(bytes.len());
+            return Ok(());
+        }
+        let logical = spool.logical_len - spool.carry.len() as u64;
+        let mut encoder = FrameEncoder {
+            record_bytes: spool.record_bytes,
+            carry: std::mem::take(&mut spool.carry),
+            logical,
+            stored: spool.stored_len,
+            frames: spool.frames,
+            index: Vec::new(),
+        };
+        let mut out = std::mem::take(&mut state.encoded);
+        let result = encoder.append(bytes, &mut out, |piece| {
+            self.inner.append_stored(state, id, piece)
+        });
+        state.encoded = out;
+        let spool = state.spools.get_mut(&id).expect("spool exists");
+        if let Err(error) = result {
+            // Part of the frames may be stored: the spool can only be deleted.
+            spool.failed = true;
+            return Err(error);
+        }
+        spool.carry = encoder.carry;
+        spool.frames = encoder.frames;
+        spool.sparse_index.extend(encoder.index);
+        spool.logical_len += added;
+        state.count_logical(bytes.len());
         Ok(())
     }
 
     fn close(&self, id: SpoolId) -> Result<(), ConvertError> {
         let mut guard = lock(&self.inner.state);
         let state = &mut *guard;
+        ensure_sound(&state.spools, id, "close")?;
         let spool = entry_in(&mut state.spools, id, "close", Phase::Open, |s| s.phase)?;
+        if !spool.carry.is_empty() {
+            return Err(lifecycle_error(
+                id,
+                "close",
+                "length is not a whole number of records",
+            ));
+        }
         spool.phase = Phase::Closed;
         state.closed_seq += 1;
         spool.closed_seq = state.closed_seq;
@@ -620,29 +750,47 @@ impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> SpoolStore for HybridS
 
     fn len(&self, id: SpoolId) -> Result<u64, ConvertError> {
         let mut state = lock(&self.inner.state);
-        Ok(entry_in(&mut state.spools, id, "len", Phase::Closed, |s| s.phase)?.len)
+        Ok(entry_in(&mut state.spools, id, "len", Phase::Closed, |s| s.phase)?.logical_len)
     }
 
     fn reader(&self, id: SpoolId, extent: SpoolExtent) -> Result<Self::Reader, ConvertError> {
         let mut state = lock(&self.inner.state);
+        ensure_sound(&state.spools, id, "read")?;
         let spool = entry_in(&mut state.spools, id, "read", Phase::Closed, |s| s.phase)?;
         let end = extent
             .offset
             .checked_add(extent.len)
-            .filter(|end| *end <= spool.len)
+            .filter(|end| *end <= spool.logical_len)
             .ok_or_else(|| lifecycle_error(id, "read", "extent is out of range"))?;
+        let frames = spool.framed.then(|| {
+            (
+                spool.record_bytes,
+                index_start(&spool.sparse_index, extent.offset),
+            )
+        });
         spool.pins += 1;
         Ok(HybridReader {
             inner: Arc::clone(&self.inner),
             id,
-            position: extent.offset,
+            extent,
             end,
+            position: extent.offset,
+            frames,
+            walker: None,
         })
     }
 
     fn delete(&self, id: SpoolId) -> Result<(), ConvertError> {
         let mut guard = lock(&self.inner.state);
         let state = &mut *guard;
+        // A spool whose append failed never closes; it can still be deleted.
+        if let Some(spool) = state
+            .spools
+            .get_mut(&id)
+            .filter(|s| s.failed && s.phase == Phase::Open)
+        {
+            spool.phase = Phase::Closed;
+        }
         let spool = entry_in(&mut state.spools, id, "delete", Phase::Closed, |s| s.phase)?;
         if spool.pins > 0 {
             return Err(lifecycle_error(id, "delete", "spool has a live reader"));
@@ -650,8 +798,12 @@ impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> SpoolStore for HybridS
         spool.phase = Phase::Deleted;
         let segments = std::mem::take(&mut spool.segments);
         let pages = std::mem::take(&mut spool.pages);
-        let len = std::mem::take(&mut spool.len);
-        state.live_payload -= len;
+        let stored = std::mem::take(&mut spool.stored_len);
+        let logical = std::mem::take(&mut spool.logical_len);
+        drop(std::mem::take(&mut spool.carry));
+        drop(std::mem::take(&mut spool.sparse_index));
+        state.live_payload -= logical;
+        state.live_physical -= stored;
         let mut first_error = None;
         for page in pages {
             if let Err(error) = self.inner.free_page(&mut state.pages, page) {
@@ -677,6 +829,77 @@ impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> SpoolStore for HybridS
     }
 }
 
+impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> StoredRead for HybridSpoolStore<R, P> {
+    /// The state lock is held for the whole copy, so the spool cannot be spilled or deleted
+    /// meanwhile (what a pin guarantees a `HybridReader` between its reads); no pin outlives it.
+    /// Unlike `reader()` it does not pin: only the pool path calls it, from the single-threaded
+    /// wasm coordinator, so holding the lock blocks nobody. The native multi-threaded executor
+    /// must not call it, as it would serialize every worker on this lock.
+    fn read_stored(
+        &self,
+        id: SpoolId,
+        extent: SpoolExtent,
+        out: &mut Vec<u8>,
+    ) -> Result<StoredExtent, ConvertError> {
+        let mut guard = lock(&self.inner.state);
+        let state = &mut *guard;
+        ensure_sound(&state.spools, id, "read")?;
+        let spool = entry_in(&mut state.spools, id, "read", Phase::Closed, |s| s.phase)?;
+        extent
+            .offset
+            .checked_add(extent.len)
+            .filter(|end| *end <= spool.logical_len)
+            .ok_or_else(|| lifecycle_error(id, "read", "extent is out of range"))?;
+        let spool = &*spool;
+        let mut stream = StoredStream {
+            inner: &self.inner,
+            spool,
+            pages: &state.pages,
+            page_bytes: u64::from(state.page_bytes),
+            page_read_bytes: &mut state.page_read_bytes,
+        };
+        let before = out.len();
+        let copy = |stream: &mut StoredStream<'_, R, P>, at: u64, len: u64, out: &mut Vec<u8>| {
+            let len = usize::try_from(len).map_err(|_| ConvertError::SizeOverflow)?;
+            out.resize(before + len, 0);
+            stream.read_at(at, &mut out[before..])?;
+            Ok::<(), ConvertError>(())
+        };
+        let result = if spool.framed {
+            stored_span(
+                spool.record_bytes,
+                index_start(&spool.sparse_index, extent.offset),
+                extent,
+                &mut stream,
+            )
+            .map_err(ConvertError::from)
+            .and_then(|span| {
+                copy(
+                    &mut stream,
+                    span.physical.0,
+                    span.physical.1 - span.physical.0,
+                    out,
+                )?;
+                Ok(StoredExtent {
+                    framed: true,
+                    skip: span.skip,
+                    len: extent.len,
+                })
+            })
+        } else {
+            copy(&mut stream, extent.offset, extent.len, out).map(|()| StoredExtent {
+                framed: false,
+                skip: 0,
+                len: extent.len,
+            })
+        };
+        if result.is_err() {
+            out.truncate(before);
+        }
+        result
+    }
+}
+
 impl<R, P> SpoolAccounting for HybridSpoolStore<R, P> {
     fn next_event_seq(&self) -> Option<u64> {
         let mut state = lock(&self.inner.state);
@@ -691,8 +914,8 @@ impl<R, P> SpoolAccounting for HybridSpoolStore<R, P> {
         state.accounting.then_some(LedgerTotals {
             written: state.written,
             peak_live: state.peak_payload,
-            physical_written: state.written,
-            physical_peak_live: state.peak_payload,
+            physical_written: state.physical_written,
+            physical_peak_live: state.peak_physical,
         })
     }
 }
@@ -701,8 +924,79 @@ impl<R, P> SpoolAccounting for HybridSpoolStore<R, P> {
 pub struct HybridReader<R, P> {
     inner: Arc<Inner<R, P>>,
     id: SpoolId,
-    position: u64,
+    extent: SpoolExtent,
     end: u64,
+    /// Raw spools (`SOURCE`): the next logical, and so stored, offset to read.
+    position: u64,
+    /// Framed spools: record size and the sparse-index start for the extent.
+    frames: Option<(usize, (u64, u64))>,
+    /// Created at the first read, so `reader` stays cheap and infallible past its checks.
+    walker: Option<FrameReader>,
+}
+
+/// The stored stream of one spool: its pages first, then its RAM segments.
+struct StoredStream<'a, R, P> {
+    inner: &'a Inner<R, P>,
+    spool: &'a Spool,
+    pages: &'a PageAllocator,
+    page_bytes: u64,
+    page_read_bytes: &'a mut u64,
+}
+
+fn into_io(error: ConvertError) -> io::Error {
+    match error {
+        ConvertError::Io(error) => error,
+        other => io::Error::other(other.to_string()),
+    }
+}
+
+impl<R: RamTier, P: PageTier> StoredStream<'_, R, P> {
+    /// One tier read of at most `out.len()` bytes at `offset`, not crossing a page or segment.
+    fn read_some(&mut self, offset: u64, out: &mut [u8]) -> io::Result<usize> {
+        let limit = out.len().min(SPOOL_IO_BUFFER_BYTES);
+        let spool = self.spool;
+        if offset < spool.paged_len {
+            let index = offset / self.page_bytes;
+            let page_end = ((index + 1) * self.page_bytes).min(spool.paged_len);
+            let n = limit.min(usize::try_from(page_end - offset).unwrap_or(usize::MAX));
+            let page = *spool
+                .pages
+                .get(index as usize)
+                .ok_or_else(|| io::Error::other("spool pages do not cover the extent"))?;
+            let (zone, base) = self.pages.locate(page);
+            self.inner
+                .pages
+                .read(zone, base + offset % self.page_bytes, &mut out[..n])
+                .map_err(into_io)?;
+            *self.page_read_bytes += n as u64;
+            return Ok(n);
+        }
+        let index = spool
+            .segments
+            .partition_point(|s| s.start + u64::from(s.used) <= offset);
+        let segment = spool
+            .segments
+            .get(index)
+            .ok_or_else(|| io::Error::other("spool segments do not cover the extent"))?;
+        let at = (offset - segment.start) as u32;
+        let n = limit.min((segment.used - at) as usize);
+        self.inner
+            .ram
+            .read(segment.key, at, &mut out[..n])
+            .map_err(into_io)?;
+        Ok(n)
+    }
+}
+
+impl<R: RamTier, P: PageTier> ReadAt for StoredStream<'_, R, P> {
+    fn read_at(&mut self, mut offset: u64, mut out: &mut [u8]) -> io::Result<()> {
+        while !out.is_empty() {
+            let n = self.read_some(offset, out)?;
+            offset += n as u64;
+            out = &mut out[n..];
+        }
+        Ok(())
+    }
 }
 
 impl<R: RamTier, P: PageTier> Read for HybridReader<R, P> {
@@ -717,45 +1011,31 @@ impl<R: RamTier, P: PageTier> Read for HybridReader<R, P> {
             .spools
             .get(&self.id)
             .ok_or_else(|| io::Error::other("pinned spool vanished"))?;
-        let limit = buf
-            .len()
-            .min(SPOOL_IO_BUFFER_BYTES)
-            .min(usize::try_from(remaining).unwrap_or(usize::MAX));
-        let into_io = |error: ConvertError| match error {
-            ConvertError::Io(error) => error,
-            other => io::Error::other(other.to_string()),
+        let mut stream = StoredStream {
+            inner: &self.inner,
+            spool,
+            pages: &state.pages,
+            page_bytes: u64::from(state.page_bytes),
+            page_read_bytes: &mut state.page_read_bytes,
         };
-        if self.position < spool.paged_len {
-            let page_bytes = u64::from(state.page_bytes);
-            let index = self.position / page_bytes;
-            let page_end = ((index + 1) * page_bytes).min(spool.paged_len);
-            let n = limit.min(usize::try_from(page_end - self.position).unwrap_or(usize::MAX));
-            let page = *spool
-                .pages
-                .get(index as usize)
-                .ok_or_else(|| io::Error::other("spool pages do not cover the extent"))?;
-            let (zone, base) = state.pages.locate(page);
-            self.inner
-                .pages
-                .read(zone, base + self.position % page_bytes, &mut buf[..n])
-                .map_err(into_io)?;
-            state.page_read_bytes += n as u64;
+        let Some((record_bytes, start)) = self.frames else {
+            let limit = buf
+                .len()
+                .min(usize::try_from(remaining).unwrap_or(usize::MAX));
+            let n = stream.read_some(self.position, &mut buf[..limit])?;
             self.position += n as u64;
             return Ok(n);
-        }
-        let index = spool
-            .segments
-            .partition_point(|s| s.start + u64::from(s.used) <= self.position);
-        let segment = spool
-            .segments
-            .get(index)
-            .ok_or_else(|| io::Error::other("spool segments do not cover the extent"))?;
-        let at = (self.position - segment.start) as u32;
-        let n = limit.min((segment.used - at) as usize);
-        self.inner
-            .ram
-            .read(segment.key, at, &mut buf[..n])
-            .map_err(into_io)?;
+        };
+        let walker = match &mut self.walker {
+            Some(walker) => walker,
+            empty => empty.insert(FrameReader::open(
+                record_bytes,
+                start,
+                self.extent,
+                &mut stream,
+            )?),
+        };
+        let n = walker.read(buf, &mut stream)?;
         self.position += n as u64;
         Ok(n)
     }

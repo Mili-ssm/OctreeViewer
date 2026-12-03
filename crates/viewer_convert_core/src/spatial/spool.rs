@@ -7,6 +7,7 @@ use viewer_core::las::{LasExtraByte, extra::MAX_EXTRA_BYTES_PER_POINT};
 
 use crate::ConvertError;
 use crate::pipeline::spool_store::{SpoolId, SpoolStore};
+use crate::pool_wire::{Input, protocol, put_u64};
 use crate::source::SourceInfo;
 
 pub(crate) const MAX_SPOOL_RECORD_BYTES: usize = 55 + 1 + MAX_EXTRA_BYTES_PER_POINT;
@@ -54,6 +55,72 @@ impl SpoolLayout {
             source_coordinates: false,
             ..self
         }
+    }
+
+    /// Bytes of the Extra Bytes of each record.
+    pub fn extra_len(self) -> u8 {
+        self.extra_len
+    }
+
+    /// Appends the layout in a fixed form: a flags byte (bit 0 source coordinates, then GPS
+    /// time, colour, NIR, `las_flags`, extended), `extra_len`, then the six transform
+    /// scale/offset values as `f64` bit patterns (x, y, z; scale first).
+    pub fn write_bytes(self, out: &mut Vec<u8>) {
+        let flags = [
+            self.source_coordinates,
+            self.has_gps_time,
+            self.has_color,
+            self.has_nir,
+            self.has_flags,
+            self.is_extended,
+        ]
+        .into_iter()
+        .enumerate()
+        .fold(0_u8, |bits, (bit, set)| bits | u8::from(set) << bit);
+        out.push(flags);
+        out.push(self.extra_len);
+        for axis in [self.transforms.x, self.transforms.y, self.transforms.z] {
+            put_u64(out, axis.scale.to_bits());
+            put_u64(out, axis.offset.to_bits());
+        }
+    }
+
+    /// Rebuilds a layout from [`Self::write_bytes`]; returns it and the bytes consumed.
+    pub fn from_bytes(bytes: &[u8]) -> Result<(Self, usize), ConvertError> {
+        let mut input = Input(bytes);
+        let flags = input.u8()?;
+        let extra_len = input.u8()?;
+        if flags >> 6 != 0 {
+            return Err(protocol("unknown spool layout flag"));
+        }
+        let has_flags = flags & 1 << 4 != 0;
+        if usize::from(extra_len) > MAX_EXTRA_BYTES_PER_POINT || (!has_flags && extra_len != 0) {
+            return Err(protocol("spool layout extra bytes out of range"));
+        }
+        let mut transform = || -> Result<las::Transform, ConvertError> {
+            let (scale, offset) = (input.f64()?, input.f64()?);
+            if !scale.is_finite() || !offset.is_finite() {
+                return Err(protocol("spool layout transform is not finite"));
+            }
+            Ok(las::Transform { scale, offset })
+        };
+        let transforms = las::Vector {
+            x: transform()?,
+            y: transform()?,
+            z: transform()?,
+        };
+        let bit = |index: u8| flags & 1 << index != 0;
+        let layout = Self {
+            transforms,
+            source_coordinates: bit(0),
+            has_gps_time: bit(1),
+            has_color: bit(2),
+            has_nir: bit(3),
+            has_flags,
+            extra_len,
+            is_extended: bit(5),
+        };
+        Ok((layout, bytes.len() - input.0.len()))
     }
 
     #[inline]

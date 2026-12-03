@@ -1,0 +1,227 @@
+diff -ruN src0/crates/viewer_convert_core/Cargo.toml src/crates/viewer_convert_core/Cargo.toml
+--- src0/crates/viewer_convert_core/Cargo.toml	2026-12-03 10:53:22.000000000 +0100
++++ src/crates/viewer_convert_core/Cargo.toml	2026-12-03 10:55:10.411749125 +0100
+@@ -12,6 +12,7 @@
+ laz = { version = "0.13", default-features = false }
+ lz4_flex = "0.14"
+ thiserror.workspace = true
++wasm-bindgen.workspace = true
+ viewer_core = { path = "../viewer_core" }
+ viewer_format = { path = "../viewer_format" }
+ 
+diff -ruN src0/crates/viewer_convert_core/src/lib.rs src/crates/viewer_convert_core/src/lib.rs
+--- src0/crates/viewer_convert_core/src/lib.rs	2026-12-03 10:53:22.000000000 +0100
++++ src/crates/viewer_convert_core/src/lib.rs	2026-12-03 10:54:56.968803600 +0100
+@@ -8,6 +8,7 @@
+ //! reach the internals, and are `#[doc(hidden)]`.
+ 
+ #[doc(hidden)]
++pub mod probe;
+ pub mod blocks;
+ #[doc(hidden)]
+ pub mod crs;
+diff -ruN src0/crates/viewer_convert_core/src/pipeline/hybrid/store.rs src/crates/viewer_convert_core/src/pipeline/hybrid/store.rs
+--- src0/crates/viewer_convert_core/src/pipeline/hybrid/store.rs	2026-12-03 10:53:22.000000000 +0100
++++ src/crates/viewer_convert_core/src/pipeline/hybrid/store.rs	2026-12-03 10:55:18.491620742 +0100
+@@ -951,7 +951,10 @@
+             let limit = buf
+                 .len()
+                 .min(usize::try_from(remaining).unwrap_or(usize::MAX));
++            let t0 = crate::probe::now();
+             let n = stream.read_some(self.position, &mut buf[..limit])?;
++            let d = crate::probe::now() - t0;
++            crate::probe::add(|b| { b.tier_ms += d; b.stored_bytes += n as u64; b.logical_bytes += n as u64; });
+             self.position += n as u64;
+             return Ok(n);
+         };
+diff -ruN src0/crates/viewer_convert_core/src/pipeline/spool_frame.rs src/crates/viewer_convert_core/src/pipeline/spool_frame.rs
+--- src0/crates/viewer_convert_core/src/pipeline/spool_frame.rs	2026-12-03 10:53:22.000000000 +0100
++++ src/crates/viewer_convert_core/src/pipeline/spool_frame.rs	2026-12-03 10:55:18.491485229 +0100
+@@ -319,6 +319,8 @@
+         source: &mut impl ReadAt,
+     ) -> io::Result<Self> {
+         let (mut logical, mut next) = start;
++        let t0 = crate::probe::now();
++        let _walk = scopeguard_walk(t0);
+         if extent.len > 0 {
+             loop {
+                 let header = read_header(source, next)?;
+@@ -344,6 +346,7 @@
+     }
+ 
+     fn load_frame(&mut self, source: &mut impl ReadAt) -> io::Result<()> {
++        let t0 = crate::probe::now();
+         let header = read_header(source, self.next)?;
+         validate_header(header, self.record_bytes)?;
+         self.payload.resize(header.stored_len as usize, 0);
+@@ -351,7 +354,15 @@
+             .read_at(self.next + FRAME_HEADER_BYTES as u64, &mut self.payload)
+             .map_err(truncated)?;
+         self.next += FRAME_HEADER_BYTES as u64 + u64::from(header.stored_len);
++        let t1 = crate::probe::now();
+         decode_frame(header, &self.payload, self.record_bytes, &mut self.frame)?;
++        let t2 = crate::probe::now();
++        crate::probe::add(|b| {
++            b.tier_ms += t1 - t0;
++            b.decode_ms += t2 - t1;
++            b.stored_bytes += FRAME_HEADER_BYTES as u64 + u64::from(header.stored_len);
++            b.logical_bytes += u64::from(header.logical_len);
++        });
+         self.pos = usize::try_from(self.skip).unwrap_or(usize::MAX);
+         self.skip = 0;
+         if self.pos > self.frame.len() {
+@@ -673,3 +684,12 @@
+         }
+     }
+ }
++
++struct WalkTimer(f64);
++fn scopeguard_walk(t0: f64) -> WalkTimer { WalkTimer(t0) }
++impl Drop for WalkTimer {
++    fn drop(&mut self) {
++        let d = crate::probe::now() - self.0;
++        crate::probe::add(|b| b.tier_ms += d);
++    }
++}
+diff -ruN src0/crates/viewer_convert_core/src/probe.rs src/crates/viewer_convert_core/src/probe.rs
+--- src0/crates/viewer_convert_core/src/probe.rs	1970-01-01 01:00:00.000000000 +0100
++++ src/crates/viewer_convert_core/src/probe.rs	2026-12-03 10:54:56.952422109 +0100
+@@ -0,0 +1,61 @@
++//! SCRATCH instrumentation (T4b measurement), not part of the repository.
++use std::cell::RefCell;
++use wasm_bindgen::prelude::*;
++
++#[wasm_bindgen]
++extern "C" {
++    #[wasm_bindgen(js_namespace = performance, js_name = now)]
++    fn perf_now() -> f64;
++    #[wasm_bindgen(js_namespace = console, js_name = log)]
++    fn console_log(s: &str);
++}
++
++pub fn now() -> f64 {
++    perf_now()
++}
++
++#[derive(Default, Clone, Copy)]
++pub struct Block {
++    pub read_ms: f64,      // whole PlannedBlock::read
++    pub tier_ms: f64,      // (a) stored bytes from tiers (headers + payloads), no decode
++    pub decode_ms: f64,    // (b) decode_frame (lz4 + transpose)
++    pub prepare_ms: f64,   // (c) encoder.prepare
++    pub write_ms: f64,     // (d) write_prepared incl. release_spool
++    pub io_ms: f64,        // part of (d): OpfsWriter::write calls
++    pub stored_bytes: u64, // frame header+payload bytes read
++    pub logical_bytes: u64,
++    pub prepared_bytes: u64,
++    pub points: u64,
++}
++
++thread_local! {
++    pub static CUR: RefCell<Block> = RefCell::new(Block::default());
++    pub static ALL: RefCell<Vec<Block>> = const { RefCell::new(Vec::new()) };
++}
++
++pub fn add(f: impl FnOnce(&mut Block)) {
++    CUR.with_borrow_mut(f);
++}
++
++pub fn finish_block() {
++    let b = CUR.with_borrow_mut(|c| std::mem::take(c));
++    ALL.with_borrow_mut(|a| a.push(b));
++}
++
++pub fn dump() {
++    ALL.with_borrow(|a| {
++        let mut s = String::from("PROBE [");
++        for (i, b) in a.iter().enumerate() {
++            if i > 0 {
++                s.push(',');
++            }
++            s.push_str(&format!(
++                "[{:.4},{:.4},{:.4},{:.4},{:.4},{:.4},{},{},{},{}]",
++                b.read_ms, b.tier_ms, b.decode_ms, b.prepare_ms, b.write_ms, b.io_ms,
++                b.stored_bytes, b.logical_bytes, b.prepared_bytes, b.points
++            ));
++        }
++        s.push(']');
++        console_log(&s);
++    });
++}
+diff -ruN src0/crates/viewer_convert_core/src/serial.rs src/crates/viewer_convert_core/src/serial.rs
+--- src0/crates/viewer_convert_core/src/serial.rs	2026-12-03 10:53:22.000000000 +0100
++++ src/crates/viewer_convert_core/src/serial.rs	2026-12-03 10:55:18.491539549 +0100
+@@ -6,7 +6,7 @@
+ use std::io::{Read, Seek, Write};
+ 
+ use viewer_core::{BlockId, DatasetSource};
+-use viewer_format::{FormatReader, OctreeWriter};
++use viewer_format::{BlockEncoder, FormatReader, OctreeWriter};
+ 
+ use crate::blocks::{ConversionPlan, output_writer, prepare_planned_block, write_prepared};
+ use crate::error::ConvertError;
+@@ -96,9 +96,24 @@
+         0,
+     )?;
+     let mut processed = 0_u64;
++    crate::probe::CUR.with_borrow_mut(|c| *c = Default::default());
+     for block in &plan.blocks {
+-        let prepared = prepare_planned_block(&encoder, block, store, plan.frame)?;
++        let t0 = crate::probe::now();
++        let source_block = block.read(store, plan.frame)?;
++        let t1 = crate::probe::now();
++        let prepared = encoder.prepare(source_block).map_err(ConvertError::Format)?;
++        let t2 = crate::probe::now();
++        let pb = prepared.probe_bytes() as u64;
+         write_prepared(&mut writer, block, prepared, store)?;
++        let t3 = crate::probe::now();
++        crate::probe::add(|b| {
++            b.read_ms = t1 - t0;
++            b.prepare_ms = t2 - t1;
++            b.write_ms = t3 - t2;
++            b.prepared_bytes = pb;
++            b.points = block.point_count() as u64;
++        });
++        crate::probe::finish_block();
+         if block.is_source_points {
+             processed += block.point_count() as u64;
+         }
+@@ -112,6 +127,7 @@
+             processed,
+         )?;
+     }
++    crate::probe::dump();
+     if processed != plan.point_count {
+         return Err(ConvertError::PointCountMismatch {
+             expected: plan.point_count,
+diff -ruN src0/crates/viewer_format/src/prepare.rs src/crates/viewer_format/src/prepare.rs
+--- src0/crates/viewer_format/src/prepare.rs	2026-12-03 10:53:22.000000000 +0100
++++ src/crates/viewer_format/src/prepare.rs	2026-12-03 10:55:10.411966762 +0100
+@@ -806,6 +806,10 @@
+ }
+ 
+ impl PreparedPointBlock {
++    pub fn probe_bytes(&self) -> usize {
++        self.bytes.len()
++    }
++
+     /// Capacity of the retained compressed payload buffer, excluding metadata and allocator overhead.
+     pub fn encoded_payload_capacity_bytes(&self) -> usize {
+         self.bytes.capacity()
+diff -ruN src0/crates/viewer_wasm/src/opfs.rs src/crates/viewer_wasm/src/opfs.rs
+--- src0/crates/viewer_wasm/src/opfs.rs	2026-12-03 10:53:22.000000000 +0100
++++ src/crates/viewer_wasm/src/opfs.rs	2026-12-03 10:55:18.491659069 +0100
+@@ -70,10 +70,13 @@
+         if bytes.is_empty() {
+             return Ok(0);
+         }
++        let t0 = viewer_convert_core::probe::now();
+         let written = self
+             .handle
+             .write_with_u8_array_and_options(bytes, &options_at(self.position))
+             .map_err(js_error_to_io)?;
++        let d = viewer_convert_core::probe::now() - t0;
++        viewer_convert_core::probe::add(|b| b.io_ms += d);
+         let written = checked_count(written, bytes.len(), "write")?;
+         if written < bytes.len() {
+             // A short write means quota or disk exhausted, never a transient condition.

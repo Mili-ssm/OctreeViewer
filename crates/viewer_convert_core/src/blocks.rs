@@ -27,6 +27,9 @@ pub struct ConversionPlan {
     pub source_block_ids: Vec<BlockId>,
     pub omitted_dimensions: Vec<String>,
     pub estimated_peak_memory_bytes: u64,
+    /// What the block and validation stages reserve (see `SpatialPlan`).
+    pub later_stages_reserved_bytes: u64,
+    pub spatial_workers_used: usize,
 }
 
 impl ConversionPlan {
@@ -47,18 +50,14 @@ impl ConversionPlan {
             source_block_ids,
             omitted_dimensions: spatial.omitted_dimensions,
             estimated_peak_memory_bytes: spatial.estimated_peak_memory_bytes,
+            later_stages_reserved_bytes: spatial.later_stages_reserved_bytes,
+            spatial_workers_used: spatial.spatial_workers_used,
         }
     }
 }
 
-/// The split-pair writer and its block encoder for `options`, built in the order the converter
-/// has always used (writer options, writer, encoder) so error precedence is unchanged.
-pub fn output_writer<W: Write + Seek>(
-    options: ConvertOptions,
-    metadata: &FormatMetadata,
-    geometry: W,
-    attributes: W,
-) -> Result<(FormatWriter<W>, FormatBlockEncoder<'_>), ConvertError> {
+/// The writer options of a conversion: the coordinator and every pool worker build them here.
+pub fn writer_options(options: ConvertOptions) -> Result<FormatWriterOptions, ConvertError> {
     let mut writer_options = FormatWriterOptions::new(
         options.max_quantization_error,
         WRITER_MAX_UNCOMPRESSED_BLOCK_BYTES as u64,
@@ -67,6 +66,18 @@ pub fn output_writer<W: Write + Seek>(
     if let Some(bytes) = options.page_target_bytes {
         writer_options = writer_options.with_page_target_bytes(bytes);
     }
+    Ok(writer_options)
+}
+
+/// The split-pair writer for `options` with the options it was built from, in the order the
+/// converter has always used (writer options, then writer) so error precedence is unchanged.
+pub fn split_writer<W: Write + Seek>(
+    options: ConvertOptions,
+    metadata: &FormatMetadata,
+    geometry: W,
+    attributes: W,
+) -> Result<(FormatWriter<W>, FormatWriterOptions), ConvertError> {
+    let writer_options = writer_options(options)?;
     let writer = FormatWriter::new_split_for_version(
         options.format_version(),
         geometry,
@@ -74,12 +85,25 @@ pub fn output_writer<W: Write + Seek>(
         metadata.clone(),
         writer_options,
     )?;
+    Ok((writer, writer_options))
+}
+
+/// The split-pair writer and its block encoder for `options` (writer options, writer, encoder).
+pub fn output_writer<W: Write + Seek>(
+    options: ConvertOptions,
+    metadata: &FormatMetadata,
+    geometry: W,
+    attributes: W,
+) -> Result<(FormatWriter<W>, FormatBlockEncoder<'_>), ConvertError> {
+    let (writer, writer_options) = split_writer(options, metadata, geometry, attributes)?;
     let encoder = FormatBlockEncoder::new(options.format_version(), metadata, writer_options)?;
     Ok((writer, encoder))
 }
 
 /// Reads one planned block from its spool and encodes it.
-#[inline]
+// Inlining it into `convert_serial` made the wasm block stage ~6% slower (Belvedere, Node V8,
+// 03-12-2026): LLVM inlined it and the row-decode loop compiled worse.
+#[inline(never)]
 pub fn prepare_planned_block<E: BlockEncoder, S: SpoolStore>(
     encoder: &E,
     block: &PlannedBlock,

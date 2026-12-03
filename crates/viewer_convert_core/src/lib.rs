@@ -8,6 +8,8 @@
 //! reach the internals, and are `#[doc(hidden)]`.
 
 #[doc(hidden)]
+pub mod block_worker;
+#[doc(hidden)]
 pub mod blocks;
 #[doc(hidden)]
 pub mod crs;
@@ -23,6 +25,7 @@ pub mod limits;
 pub mod options;
 #[doc(hidden)]
 pub mod pipeline;
+pub(crate) mod pool_wire;
 #[doc(hidden)]
 pub mod report;
 #[doc(hidden)]
@@ -31,7 +34,10 @@ pub mod serial;
 pub mod source;
 #[doc(hidden)]
 pub mod spatial;
+#[doc(hidden)]
+pub mod stepped;
 
+pub use block_worker::BlockWorker;
 pub use diagnostics::{
     ConversionDiagnostics, DiagnosticWindow, SpatialPhaseDiagnostics, SpatialSpoolDiagnostics,
     ValidationWorkerDiagnostics,
@@ -50,6 +56,7 @@ pub use serial::{
     PlanSummary, SerialOutput, convert_serial, validate_output_serial, written_block_ids,
 };
 pub use spatial::estimate::{SpoolEstimate, estimate_spools, inspect_source};
+pub use stepped::{JobId, Step, StepWindow, SteppedConversion};
 
 #[cfg(test)]
 mod range_tests;

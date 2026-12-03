@@ -7,6 +7,8 @@
 use std::cell::RefCell;
 use std::io;
 
+use super::spool_store::SpoolExtent;
+
 pub const FRAME_HEADER_BYTES: usize = 8;
 pub const MAX_FRAME_RECORDS: usize = 8192;
 const RAW_FLAG: u32 = 1 << 31;
@@ -45,19 +47,35 @@ fn grow(buffer: &mut Vec<u8>, len: usize) {
     }
 }
 
+/// Records per transpose tile: a tile of interleaved records stays in L1 while every plane
+/// passes over it.
+const TRANSPOSE_TILE_RECORDS: usize = 64;
+
 /// Copies between record-interleaved and plane order; `src` and `dst` have the same length.
+/// Tiled and plane-major with iterator zips, so the hot loops carry no per-byte bounds checks.
 fn transpose(src: &[u8], dst: &mut [u8], record_bytes: usize, to_planes: bool) {
     let count = src.len() / record_bytes;
-    for record in 0..count {
+    let mut first = 0;
+    while first < count {
+        let tile = TRANSPOSE_TILE_RECORDS.min(count - first);
+        let records = first * record_bytes..(first + tile) * record_bytes;
         for plane in 0..record_bytes {
-            let interleaved = record * record_bytes + plane;
-            let planar = plane * count + record;
+            let planar = plane * count + first..plane * count + first + tile;
             if to_planes {
-                dst[planar] = src[interleaved];
+                let column = &mut dst[planar];
+                let tile_src = &src[records.clone()];
+                for (out, record) in column.iter_mut().zip(tile_src.chunks_exact(record_bytes)) {
+                    *out = record[plane];
+                }
             } else {
-                dst[interleaved] = src[planar];
+                let column = &src[planar];
+                let tile_dst = &mut dst[records.clone()];
+                for (record, byte) in tile_dst.chunks_exact_mut(record_bytes).zip(column) {
+                    record[plane] = *byte;
+                }
             }
         }
+        first += tile;
     }
 }
 
@@ -143,6 +161,292 @@ fn decode_into(
     })
 }
 
+/// One sparse-index entry (16 bytes) per this many frames; a frame holds at most one append
+/// (32-64 KiB for child spools), so the index costs well under 0.001 % of the live logical bytes.
+/// A per-frame table would cost 64 times more (1-2 GB for ~4 TB of live spools at the ESC-1
+/// scale), and a header walk from the stream start would make block reads quadratic on large leaf
+/// spools; readers walk at most 63 headers from the nearest entry.
+pub const INDEX_STRIDE_FRAMES: u64 = 64;
+
+/// Encoded frames are handed to the sink in pieces of about this size (one frame over it at most).
+pub const ENCODE_BATCH_BYTES: usize = 1 << 20;
+
+/// The append side of a framed spool, shared by every store: joins the carry of a partial record
+/// with the new bytes, cuts frames of at most `MAX_FRAME_RECORDS` records, records a sparse-index
+/// entry every `INDEX_STRIDE_FRAMES` frames and flushes the encoded bytes in bounded pieces, so
+/// the encode buffer does not grow with the size of an append.
+///
+/// A store builds one from the spool's state for each append and commits the fields back when
+/// `append` succeeds; after an error the spool state is inconsistent and the store must refuse it.
+pub struct FrameEncoder {
+    pub record_bytes: usize,
+    /// Bytes that do not yet fill a record.
+    pub carry: Vec<u8>,
+    /// Logical offset where the next frame starts (the carry follows it).
+    pub logical: u64,
+    /// Stored offset where the next frame starts.
+    pub stored: u64,
+    pub frames: u64,
+    /// New `(logical, stored)` index entries of this append.
+    pub index: Vec<(u64, u64)>,
+}
+
+impl FrameEncoder {
+    /// Encodes `bytes` after the carry into `out` (a scratch buffer, left empty) and passes it to
+    /// `sink` whenever it holds `ENCODE_BATCH_BYTES` or at the end.
+    pub fn append<E>(
+        &mut self,
+        bytes: &[u8],
+        out: &mut Vec<u8>,
+        mut sink: impl FnMut(&[u8]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        let record_bytes = self.record_bytes;
+        out.clear();
+        let mut rest = bytes;
+        if !self.carry.is_empty() {
+            let whole = (self.carry.len() + rest.len()) / record_bytes * record_bytes;
+            if whole == 0 {
+                self.carry.extend_from_slice(rest);
+                return Ok(());
+            }
+            // The first frame joins the carry with the head of `bytes`.
+            let take = whole.min(MAX_FRAME_RECORDS * record_bytes) - self.carry.len();
+            let mut joined = std::mem::take(&mut self.carry);
+            joined.extend_from_slice(&rest[..take]);
+            rest = &rest[take..];
+            self.encode(&joined, out, &mut sink)?;
+        }
+        let body = rest.len() - rest.len() % record_bytes;
+        for chunk in rest[..body].chunks(MAX_FRAME_RECORDS * record_bytes) {
+            self.encode(chunk, out, &mut sink)?;
+        }
+        self.carry = rest[body..].to_vec();
+        if !out.is_empty() {
+            sink(out)?;
+            self.stored += out.len() as u64;
+            out.clear();
+        }
+        Ok(())
+    }
+
+    fn encode<E>(
+        &mut self,
+        chunk: &[u8],
+        out: &mut Vec<u8>,
+        sink: &mut impl FnMut(&[u8]) -> Result<(), E>,
+    ) -> Result<(), E> {
+        if self.frames.is_multiple_of(INDEX_STRIDE_FRAMES) {
+            self.index
+                .push((self.logical, self.stored + out.len() as u64));
+        }
+        encode_frame(chunk, self.record_bytes, out);
+        self.logical += chunk.len() as u64;
+        self.frames += 1;
+        if out.len() >= ENCODE_BATCH_BYTES {
+            sink(out)?;
+            self.stored += out.len() as u64;
+            out.clear();
+        }
+        Ok(())
+    }
+}
+
+/// The `(logical, physical)` start of the frame at or before logical `offset` in a sparse index
+/// holding the start of frames 0, 64, 128, ...; `(0, 0)` while the index is empty.
+pub fn index_start(index: &[(u64, u64)], offset: u64) -> (u64, u64) {
+    let after = index.partition_point(|&(logical, _)| logical <= offset);
+    after.checked_sub(1).map_or((0, 0), |at| index[at])
+}
+
+/// The header is untrusted: checked before any length is used to skip or allocate.
+fn validate_header(header: FrameHeader, record_bytes: usize) -> io::Result<()> {
+    if record_bytes == 0 {
+        return Err(invalid("spool record size is zero"));
+    }
+    let logical = header.logical_len as usize;
+    if !logical.is_multiple_of(record_bytes) || logical / record_bytes > MAX_FRAME_RECORDS {
+        return Err(invalid("spool frame length is not a valid record multiple"));
+    }
+    if header.stored_len > header.logical_len
+        || (header.stored_len == header.logical_len) != header.raw
+    {
+        return Err(invalid("spool frame header is inconsistent"));
+    }
+    Ok(())
+}
+
+fn truncated(error: io::Error) -> io::Error {
+    if error.kind() == io::ErrorKind::UnexpectedEof {
+        invalid("spool file ends inside a frame")
+    } else {
+        error
+    }
+}
+
+/// Fills `out` from the stored stream at a physical offset; `UnexpectedEof` means a truncated
+/// stream. Both stores implement it (a file, RAM segments and pages).
+pub trait ReadAt {
+    fn read_at(&mut self, offset: u64, out: &mut [u8]) -> io::Result<()>;
+}
+
+/// Reads from bytes held in memory; a read past the end is `UnexpectedEof`.
+impl ReadAt for &[u8] {
+    fn read_at(&mut self, offset: u64, out: &mut [u8]) -> io::Result<()> {
+        let range = usize::try_from(offset)
+            .ok()
+            .and_then(|start| Some(start..start.checked_add(out.len())?))
+            .and_then(|range| self.get(range))
+            .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
+        out.copy_from_slice(range);
+        Ok(())
+    }
+}
+
+fn read_header(source: &mut impl ReadAt, at: u64) -> io::Result<FrameHeader> {
+    let mut bytes = [0; FRAME_HEADER_BYTES];
+    source.read_at(at, &mut bytes).map_err(truncated)?;
+    Ok(FrameHeader::parse(bytes))
+}
+
+/// The stored bytes of the frames that overlap an extent: `physical` is their range in the
+/// stored stream and `skip` the logical bytes between the start of the first and the extent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoredSpan {
+    pub physical: (u64, u64),
+    pub skip: u64,
+}
+
+/// Walks frame headers like `FrameReader::open`, from the `index_start` entry `start`, up to the
+/// frame holding the end of `extent`. An empty extent spans no frame.
+pub fn stored_span(
+    record_bytes: usize,
+    start: (u64, u64),
+    extent: SpoolExtent,
+    source: &mut impl ReadAt,
+) -> io::Result<StoredSpan> {
+    let (mut logical, mut next) = start;
+    if extent.len == 0 {
+        return Ok(StoredSpan {
+            physical: (0, 0),
+            skip: 0,
+        });
+    }
+    let wanted_end = extent
+        .offset
+        .checked_add(extent.len)
+        .ok_or_else(|| invalid("spool extent overflows"))?;
+    let mut first = None;
+    loop {
+        let header = read_header(source, next)?;
+        validate_header(header, record_bytes)?;
+        let end = logical + u64::from(header.logical_len);
+        let after = next + FRAME_HEADER_BYTES as u64 + u64::from(header.stored_len);
+        if end > extent.offset && first.is_none() {
+            first = Some((next, extent.offset - logical));
+        }
+        next = after;
+        logical = end;
+        if let Some((begin, skip)) = first
+            && logical >= wanted_end
+        {
+            return Ok(StoredSpan {
+                physical: (begin, next),
+                skip,
+            });
+        }
+    }
+}
+
+/// Delivers exactly the requested logical bytes of a framed spool, decoding one frame at a time.
+/// It owns no storage: every call gets the `ReadAt` of the stored stream.
+pub struct FrameReader {
+    record_bytes: usize,
+    /// Physical offset of the next frame to load.
+    next: u64,
+    /// Logical bytes still to deliver.
+    remaining: u64,
+    /// Logical bytes to drop from the first frame decoded.
+    skip: u64,
+    payload: Vec<u8>,
+    frame: Vec<u8>,
+    pos: usize,
+    /// Kind of the first error: later reads fail the same way instead of skipping a frame.
+    poisoned: Option<io::ErrorKind>,
+}
+
+impl FrameReader {
+    /// `start` is the `(logical, physical)` entry from `index_start`; frames are walked from there
+    /// to the one holding `extent.offset`.
+    pub fn open(
+        record_bytes: usize,
+        start: (u64, u64),
+        extent: SpoolExtent,
+        source: &mut impl ReadAt,
+    ) -> io::Result<Self> {
+        let (mut logical, mut next) = start;
+        if extent.len > 0 {
+            loop {
+                let header = read_header(source, next)?;
+                validate_header(header, record_bytes)?;
+                let end = logical + u64::from(header.logical_len);
+                if end > extent.offset {
+                    break;
+                }
+                next += FRAME_HEADER_BYTES as u64 + u64::from(header.stored_len);
+                logical = end;
+            }
+        }
+        Ok(Self {
+            record_bytes,
+            next,
+            remaining: extent.len,
+            skip: extent.offset - logical,
+            payload: Vec::new(),
+            frame: Vec::new(),
+            pos: 0,
+            poisoned: None,
+        })
+    }
+
+    fn load_frame(&mut self, source: &mut impl ReadAt) -> io::Result<()> {
+        let header = read_header(source, self.next)?;
+        validate_header(header, self.record_bytes)?;
+        self.payload.resize(header.stored_len as usize, 0);
+        source
+            .read_at(self.next + FRAME_HEADER_BYTES as u64, &mut self.payload)
+            .map_err(truncated)?;
+        self.next += FRAME_HEADER_BYTES as u64 + u64::from(header.stored_len);
+        decode_frame(header, &self.payload, self.record_bytes, &mut self.frame)?;
+        self.pos = usize::try_from(self.skip).unwrap_or(usize::MAX);
+        self.skip = 0;
+        if self.pos > self.frame.len() {
+            return Err(invalid("spool frame ends before the requested offset"));
+        }
+        Ok(())
+    }
+
+    pub fn read(&mut self, buf: &mut [u8], source: &mut impl ReadAt) -> io::Result<usize> {
+        if let Some(kind) = self.poisoned {
+            return Err(kind.into());
+        }
+        if self.remaining == 0 || buf.is_empty() {
+            return Ok(0);
+        }
+        while self.pos >= self.frame.len() {
+            if let Err(error) = self.load_frame(source) {
+                self.poisoned = Some(error.kind());
+                return Err(error);
+            }
+        }
+        let wanted = usize::try_from(self.remaining).unwrap_or(usize::MAX);
+        let count = buf.len().min(self.frame.len() - self.pos).min(wanted);
+        buf[..count].copy_from_slice(&self.frame[self.pos..self.pos + count]);
+        self.pos += count;
+        self.remaining -= count as u64;
+        Ok(count)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -169,6 +473,106 @@ mod tests {
             data.extend_from_slice(&record);
         }
         data
+    }
+
+    /// The append logic every store used before it was shared: whole append joined with the carry,
+    /// chunked per append, one buffer for the append.
+    fn reference_append(
+        carry: &mut Vec<u8>,
+        bytes: &[u8],
+        record_bytes: usize,
+        frames: &mut u64,
+        logical: &mut u64,
+        out: &mut Vec<u8>,
+        index: &mut Vec<(u64, u64)>,
+    ) {
+        carry.extend_from_slice(bytes);
+        let whole = carry.len() - carry.len() % record_bytes;
+        let data = std::mem::take(carry);
+        for chunk in data[..whole].chunks(MAX_FRAME_RECORDS * record_bytes) {
+            if frames.is_multiple_of(INDEX_STRIDE_FRAMES) {
+                index.push((*logical, out.len() as u64));
+            }
+            encode_frame(chunk, record_bytes, out);
+            *logical += chunk.len() as u64;
+            *frames += 1;
+        }
+        *carry = data[whole..].to_vec();
+    }
+
+    #[test]
+    fn the_encoder_writes_the_same_frames_and_index_for_any_append_split() {
+        let record_bytes = 13;
+        let data = structured(MAX_FRAME_RECORDS * 140 + 9, record_bytes);
+        let mut rng = Lcg(99);
+        let (mut carry, mut frames, mut logical) = (Vec::new(), 0, 0);
+        let (mut expected, mut expected_index) = (Vec::new(), Vec::new());
+        let mut encoder = FrameEncoder {
+            record_bytes,
+            carry: Vec::new(),
+            logical: 0,
+            stored: 0,
+            frames: 0,
+            index: Vec::new(),
+        };
+        let (mut actual, mut scratch) = (Vec::new(), Vec::new());
+        let mut largest_piece = 0;
+        let mut rest = &data[..];
+        while !rest.is_empty() {
+            // Mostly small appends, sometimes several frames, so carries and batches both occur.
+            let len = match rng.next() % 8 {
+                0 => rng.next() as usize % (MAX_FRAME_RECORDS * record_bytes * 40),
+                _ => rng.next() as usize % 50_000,
+            }
+            .min(rest.len());
+            let (bytes, tail) = rest.split_at(len);
+            rest = tail;
+            reference_append(
+                &mut carry,
+                bytes,
+                record_bytes,
+                &mut frames,
+                &mut logical,
+                &mut expected,
+                &mut expected_index,
+            );
+            encoder
+                .append(bytes, &mut scratch, |piece| {
+                    largest_piece = largest_piece.max(piece.len());
+                    actual.extend_from_slice(piece);
+                    Ok::<_, io::Error>(())
+                })
+                .unwrap();
+            assert!(scratch.is_empty());
+        }
+        assert_eq!(actual, expected);
+        assert_eq!(encoder.carry, carry);
+        assert_eq!((encoder.frames, encoder.logical), (frames, logical));
+        assert_eq!(encoder.stored, actual.len() as u64);
+        // The reference stamps stored offsets relative to its own buffer, which is the whole stream.
+        assert_eq!(encoder.index, expected_index);
+        assert!(encoder.index.len() >= 2);
+        assert!(largest_piece < ENCODE_BATCH_BYTES + FRAME_HEADER_BYTES + MAX_FRAME_RECORDS * 13);
+    }
+
+    #[test]
+    fn a_sink_error_stops_the_encoder_and_is_returned() {
+        let mut encoder = FrameEncoder {
+            record_bytes: 13,
+            carry: Vec::new(),
+            logical: 0,
+            stored: 0,
+            frames: 0,
+            index: Vec::new(),
+        };
+        let data = structured(MAX_FRAME_RECORDS * 300, 13);
+        let mut calls = 0;
+        let result = encoder.append(&data, &mut Vec::new(), |_| {
+            calls += 1;
+            Err(io::Error::other("full"))
+        });
+        assert_eq!(result.unwrap_err().to_string(), "full");
+        assert_eq!(calls, 1);
     }
 
     fn decode(frame: &[u8], record_bytes: usize) -> io::Result<Vec<u8>> {
@@ -199,6 +603,29 @@ mod tests {
                         "{record_bytes} x {count}"
                     );
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn tiled_transpose_matches_the_per_byte_reference_at_tile_edges() {
+        for record_bytes in [1, 13, 54] {
+            for count in [0, 1, 63, 64, 65, 127, 129, MAX_FRAME_RECORDS] {
+                let records: Vec<u8> = (0..count * record_bytes)
+                    .map(|i| (i.wrapping_mul(131) ^ (i >> 7)) as u8)
+                    .collect();
+                let mut expected = vec![0; records.len()];
+                for record in 0..count {
+                    for plane in 0..record_bytes {
+                        expected[plane * count + record] = records[record * record_bytes + plane];
+                    }
+                }
+                let mut planes = vec![0; records.len()];
+                transpose(&records, &mut planes, record_bytes, true);
+                assert_eq!(planes, expected, "to planes, {record_bytes} x {count}");
+                let mut back = vec![0; records.len()];
+                transpose(&planes, &mut back, record_bytes, false);
+                assert_eq!(back, records, "from planes, {record_bytes} x {count}");
             }
         }
     }

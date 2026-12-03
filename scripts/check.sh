@@ -20,7 +20,8 @@ step() {
 
 # Runs the real viewer_wasm glue (wasm-bindgen --target web) under Node against the native CLI path
 # with a tiny spool budget. The CLI must match Cargo.lock's wasm-bindgen: a missing or different CLI
-# fails the check; only an explicit CHECK_WASM_BINDINGS=0 skips it.
+# fails the check; only an explicit CHECK_WASM_BINDINGS=0 skips it. The `convert parity pool` step
+# reuses the packages and `native_convert` that the bindings step builds, so it shares the gate.
 bindings_gate() {
   if [ "${CHECK_WASM_BINDINGS:-1}" = "0" ]; then
     echo
@@ -40,6 +41,7 @@ bindings_gate() {
     return 1
   fi
   step "convert parity bindings" bash -c 'set -euo pipefail; cargo build -q --release -p viewer_wasm --target wasm32-unknown-unknown $0 && rm -rf target/convert_parity/pkg && wasm-bindgen --target web --out-dir target/convert_parity/pkg target/wasm32-unknown-unknown/release/viewer_wasm.wasm && cargo build -q --release -p convert_parity --bin native_convert $0 && node tools/convert_parity/run-bindings.mjs' "$CARGO_MODE"
+  step "convert parity pool" node tools/convert_parity/run-pool.mjs
 }
 
 # Needs the git-ignored Belvedere dataset (override the path with FORMAT_PARITY_REAL_INPUT): a missing

@@ -95,6 +95,10 @@ pub enum ConvertError {
     },
     #[error("output path already exists: {0}")]
     OutputExists(PathBuf),
+    /// Bytes exchanged with a pool worker (context, job or result) that are malformed or arrive
+    /// out of protocol.
+    #[error("pool protocol violation: {reason}")]
+    PoolProtocol { reason: &'static str },
     #[error("could not allocate a temporary output path beside {0}")]
     TemporaryPathUnavailable(PathBuf),
 }

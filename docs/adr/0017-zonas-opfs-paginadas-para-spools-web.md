@@ -1,6 +1,6 @@
 # 0017 Zonas OPFS paginadas para los spools del conversor web
 
-Estado: Aceptada · Fecha: 30-10-2026
+Estado: Aceptada · precisada por [0063](0063-el-conversor-web-se-conduce-por-pasos.md) (los trabajos por pasos reparten trabajo; las zonas no cambian) · Fecha: 30-10-2026
 
 ## Contexto
 - `convert_serial` es una sola llamada wasm síncrona y no hay `SharedArrayBuffer` (R8): dentro de la

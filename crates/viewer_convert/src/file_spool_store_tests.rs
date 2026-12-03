@@ -1,4 +1,5 @@
 use super::*;
+use viewer_convert_core::pipeline::spool_frame::{FrameHeader, MAX_FRAME_RECORDS};
 
 fn message(result: Result<impl Sized, ConvertError>) -> String {
     result.err().expect("the call must be rejected").to_string()

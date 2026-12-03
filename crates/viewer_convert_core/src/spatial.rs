@@ -14,6 +14,7 @@ mod sample;
 mod source_points;
 mod spool;
 
+pub(crate) use block::BlockJob;
 pub use block::PlannedBlock;
 pub use builder::{BranchOutput, OpenNodeEvent, SpatialBuilder};
 pub use geometry::{

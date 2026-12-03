@@ -1,0 +1,7 @@
+U1: start 10:57:11 load 2.42 1.43 1.91 exit 0 end 10:59:54 load 1.47 1.35 1.79 
+U2: start 11:02:41 load 1.31 1.32 1.71 exit 0 end 11:05:27 load 1.28 1.32 1.64 
+U3: start 11:08:11 load 1.44 1.43 1.63 exit 0 end 11:10:54 load 1.11 1.28 1.54 
+P1: start 10:59:54 load 1.47 1.35 1.79 exit 0 end 11:02:41 load 1.31 1.32 1.71 
+P2: start 11:05:27 load 1.28 1.32 1.64 exit 0 end 11:08:11 load 1.44 1.43 1.63 
+P3: start 11:10:54 load 1.11 1.28 1.54 exit 0 end 11:13:38 load 1.52 1.39 1.54 
+C1: start 11:13:38 load 1.52 1.39 1.54 exit 0 end 11:16:23 load 1.41 1.38 1.51 
