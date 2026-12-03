@@ -4,7 +4,7 @@ Estado: aprobado · 21-11-2026 · aprobado por el propietario; petición del pro
 debería poder ejecutar en paralelo», 21-11-2026), que deja sin efecto la condición del plan anterior «M4/M5 solo si M6
 supera 60 min»; pre-mortem hecho (enmiendas A1–A9 incorporadas)
 
-Avance (03-12-2026): tareas 0, 1 y 2 hechas en el CLI, tarea 3 hecha en el navegador y 4a hecha (resultados en sus casillas); siguiente: 4b, que empieza por las medidas previas al pool que fija el ADR 0063 («Revisar si»).
+Avance (03-12-2026): tareas 0, 1 y 2 hechas en el CLI, tarea 3 hecha en el navegador, 4a y 4b hechas (resultados en sus casillas); siguiente: el plan de la 4c, que el propietario aprueba antes de implementar.
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -128,14 +128,14 @@ y [0024](../adr/0024-hilos-wasm-opcionales-con-coop-coep.md).
   dentro de una llamada wasm); sirve los spools en trozos acotados; es dueño de ids, *commit* y escritor. Precisa los
   ADR 0015 y 0017 (nuevo ADR si cambia alguna decisión) y registra que el propietario dejó sin efecto la condición de
   M6 > 60 min.
-- [ ] **4b, spike y M4** (puerta previa del ADR 0063 medida el 03-12-2026: pasa, el coordinador se queda con el 2,2 % del tiempo por bloque; [registro](../records/benchmarks/CONVERSION_PARALELA_T4B_PUERTA_03-12-2026.md); pool medido el 03-12-2026: N = 4 baja la fase de bloques ×2,77 en Node y ×2,84 en Chromium con bytes idénticos, [registro](../records/benchmarks/CONVERSION_PARALELA_T4B_03-12-2026.md); a la espera de las decisiones del propietario)**:** pool de N workers con el `WebAssembly.Module` compilado una vez y enviado a cada uno;
+- [x] **4b, spike y M4** (puerta previa del ADR 0063 medida el 03-12-2026: pasa, el coordinador se queda con el 2,2 % del tiempo por bloque; [registro](../records/benchmarks/CONVERSION_PARALELA_T4B_PUERTA_03-12-2026.md); pool medido el 03-12-2026: N = 4 baja la fase de bloques ×2,77 en Node y ×2,84 en Chromium con bytes idénticos, [registro](../records/benchmarks/CONVERSION_PARALELA_T4B_03-12-2026.md); decisiones del propietario del 03-12-2026: `blockWorkers` por defecto 4 con recorte automático y `workerPeakBytes` 128 MiB)**:** pool de N workers con el `WebAssembly.Module` compilado una vez y enviado a cada uno;
   preparación de bloques en el pool, conducida desde JS, y escritor único en orden. Medir con Belvedere en Chrome:
   N = 1, 2, 4, la PSS por worker añadido (repartir `ram_budget` entre spools del coordinador y N × tope por worker;
   reciclar workers tras trabajos grandes) y el coste de copiar entre memorias wasm (transferir no evita las copias
   dentro y fuera de la memoria lineal).
 - [ ] **Arnés de paridad del pool** en `check.sh`, sobre `worker_threads` de Node: N = 1, 2, 4, con fallo de un worker
   y cancelación; Playwright para Chrome.
-- [ ] **4c, M5 (solo tras un sí o no del propietario con las cifras de 4b):** partición raíz y subárboles en el pool.
+- [ ] **4c, M5 (el propietario dijo sí el 03-12-2026, con un plan previo que aprueba antes de implementar):** partición raíz y subárboles en el pool.
   Requiere rehacer el modelo de zonas para subárboles en paralelo (o margen y rechazo previo); Majadas web como puerta.
   Zonas por worker solo si un spike de handles compartidos (Chrome y Firefox) pasa.
 - [ ] N por defecto = mín(`hardwareConcurrency` − 1, lo que permita `ram_budget` según la PSS medida), configurable

@@ -1,6 +1,6 @@
 # Conversión paralela, tarea 4b: pool de workers para la preparación de bloques (plan de implementación)
 
-Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución completa, tarea a tarea); detalla la tarea 4b del [plan de conversión paralela](conversion-paralela.md); pre-mortem hecho (enmiendas incorporadas)
+Estado: cerrado · 03-12-2026 · ejecutado entero (12 tareas; cifras en el [registro](../records/benchmarks/CONVERSION_PARALELA_T4B_03-12-2026.md), decisiones del propietario en la tarea 12); detalla la tarea 4b del [plan de conversión paralela](conversion-paralela.md); pre-mortem hecho (enmiendas incorporadas)
 
 > **For agentic workers:** REQUIRED SUB-SKILL: use superpowers:subagent-driven-development to implement this plan task by task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -265,4 +265,4 @@ Estado: aprobado · 03-12-2026 · confirmado por el propietario (ejecución comp
 - [x] **Step 1:** Node V8, Belvedere, 2 GiB de spools, 5 rondas alternadas por N = 1, 2, 4 con `run-pool.mjs --input`: fase de bloques, total, pico de RSS, memoria wasm del coordinador y por worker, y SHA. N = 1 frente a los 35,96 s de la puerta (límite del 3 %).
 - [x] **Step 2:** Chrome con OPFS (sonda de la tarea 10), Belvedere, N = 1, 2, 4: tiempo por fase y memoria añadida por worker (diferencia entre N = 2 y N = 1, además del valor absoluto).
 - [x] **Step 3:** registro fechado con mediana y mínimo–máximo, revisión, perfil, navegador, dataset y equipo; conclusión frente a los criterios de parada del plan de conversión paralela (N = 4 por debajo de ×1,5 en la fase de bloques; memoria con N = 2) y frente a «Revisar si» del ADR 0063 (la memoria wasm del coordinador no crece con N).
-- [ ] **Step 4:** llevar las cifras al propietario: valor por defecto de `blockWorkers`, valor medido para `workerPeakBytes`, si reciclar workers tras bloques grandes hace falta, y sí o no a la 4c. No se cambia ningún valor por defecto sin su respuesta.
+- [x] **Step 4:** llevar las cifras al propietario: valor por defecto de `blockWorkers`, valor medido para `workerPeakBytes`, si reciclar workers tras bloques grandes hace falta, y sí o no a la 4c. No se cambia ningún valor por defecto sin su respuesta. Decisión del propietario (03-12-2026): `blockWorkers` por defecto 4 (automático, recortado por núcleos y RAM), `workerPeakBytes` 128 MiB, sin reciclar workers, y sí a la 4c con un plan previo que aprueba antes de implementar.
