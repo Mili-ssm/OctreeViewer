@@ -1,7 +1,9 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>nested worker probe</title>
-<script type="module">
-    import { probe } from "./nested-worker.browser.mjs";
-    window.nestedWorkerResults = probe().catch(error => ({ error: String(error) }));
+<script src="nested-worker.browser.mjs"></script>
+<script>
+    // From file:// only the classic-Blob flavour can load (module workers and scripts are blocked).
+    const flavours = location.protocol === "file:" ? ["classicBlob"] : ["module", "classicBlob"];
+    window.nestedWorkerResults = probe(flavours).catch(error => ({ error: String(error) }));
 </script>

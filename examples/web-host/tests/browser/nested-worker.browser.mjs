@@ -4,6 +4,8 @@
 // classic workers created from a Blob URL (the packaged file:// build).
 // Run with nested-worker.html through nested-worker.run.py, or open the page and read
 // window.nestedWorkerResults. No build of the project's wasm package is needed.
+// Despite the extension this is a classic script (no import/export): file:// pages cannot load
+// module scripts, and the classic-Blob flavour must be probed from file://.
 
 // (module func () -> i32 { 42 }), exported as "f".
 const WASM_BYTES = new Uint8Array([
@@ -21,14 +23,15 @@ const CLASSIC_INNER = `
 self.onmessage = async ({ data }) => {
     try {
         const { exports } = await WebAssembly.instantiate(data.module, {});
-        self.postMessage({ ok: true, value: exports.f(), length: data.buffer.byteLength });
-    } catch (error) { self.postMessage({ ok: false, error: String(error) }); }
+        self.postMessage({ nested: true, ok: true, value: exports.f(), length: data.buffer.byteLength });
+    } catch (error) { self.postMessage({ nested: true, ok: false, error: String(error) }); }
 };`;
 const CLASSIC_OUTER = `
 const inner = new Worker(URL.createObjectURL(new Blob([${JSON.stringify(CLASSIC_INNER)}], { type: "text/javascript" })));
-inner.onmessage = ({ data }) => self.postMessage(data);
+let outerDetached = false;
+inner.onmessage = ({ data }) => self.postMessage({ ...data, outerDetached });
 inner.onerror = event => self.postMessage({ ok: false, error: "inner error: " + event.message });
-self.onmessage = ({ data }) => inner.postMessage(data, [data.buffer]);
+self.onmessage = ({ data }) => { inner.postMessage(data, [data.buffer]); outerDetached = data.buffer.byteLength === 0; };
 self.postMessage({ spawned: true });`;
 
 function roundTrip(worker, message, transfer) {
@@ -49,11 +52,18 @@ async function flavour(makeOuter) {
         const module = await WebAssembly.compile(WASM_BYTES);
         const buffer = new ArrayBuffer(BUFFER_LENGTH);
         const reply = await roundTrip(worker, { module, buffer }, [buffer]);
-        // The inner worker answered, so it was created; module and buffer arrived through two hops.
-        result.nestedWorker = reply.ok === true || reply.length !== undefined;
+        // Three independent answers; only a reply sent by the nested worker proves it was created.
+        const errors = [];
+        result.nestedWorker = reply.nested === true;
+        if (!result.nestedWorker) errors.push(reply.error ?? "no reply from the nested worker");
         result.moduleTransfer = reply.ok === true && reply.value === 42;
-        result.bufferTransfer = reply.length === BUFFER_LENGTH && buffer.byteLength === 0;
-        if (!reply.ok) result.error = reply.error;
+        if (!result.moduleTransfer && result.nestedWorker) errors.push(reply.error ?? `module returned ${reply.value}`);
+        const detachedHere = buffer.byteLength === 0;
+        result.bufferTransfer = reply.length === BUFFER_LENGTH && detachedHere && reply.outerDetached === true;
+        if (!result.bufferTransfer && result.nestedWorker) {
+            errors.push(`buffer: nested length ${reply.length}, detached at page ${detachedHere}, detached at outer worker ${reply.outerDetached}`);
+        }
+        result.error = errors.length ? errors.join("; ") : null;
     } catch (error) {
         result.error = String(error);
     } finally {
@@ -62,14 +72,13 @@ async function flavour(makeOuter) {
     return result;
 }
 
-export async function probe() {
-    const moduleFlavour = await flavour(() => new Worker(
-        new URL("./nested-worker-outer.mjs", import.meta.url), { type: "module" }));
-    const blobFlavour = await flavour(() => new Worker(
-        URL.createObjectURL(new Blob([CLASSIC_OUTER], { type: "text/javascript" }))));
-    return {
-        userAgent: navigator.userAgent,
-        module: moduleFlavour,
-        classicBlob: blobFlavour,
+// flavours: which of "module" and "classicBlob" to run (the file:// page cannot use module workers).
+async function probe(flavours) {
+    const makers = {
+        module: () => new Worker(new URL("./nested-worker-outer.mjs", document.baseURI), { type: "module" }),
+        classicBlob: () => new Worker(URL.createObjectURL(new Blob([CLASSIC_OUTER], { type: "text/javascript" }))),
     };
+    const result = { userAgent: navigator.userAgent, protocol: location.protocol };
+    for (const name of flavours) result[name] = await flavour(makers[name]);
+    return result;
 }
