@@ -832,6 +832,9 @@ impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> SpoolStore for HybridS
 impl<R: RamTier + Send + Sync, P: PageTier + Send + Sync> StoredRead for HybridSpoolStore<R, P> {
     /// The state lock is held for the whole copy, so the spool cannot be spilled or deleted
     /// meanwhile (what a pin guarantees a `HybridReader` between its reads); no pin outlives it.
+    /// Unlike `reader()` it does not pin: only the pool path calls it, from the single-threaded
+    /// wasm coordinator, so holding the lock blocks nobody. The native multi-threaded executor
+    /// must not call it, as it would serialize every worker on this lock.
     fn read_stored(
         &self,
         id: SpoolId,

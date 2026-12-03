@@ -14,7 +14,7 @@ use std::{
     },
 };
 
-use super::spool_frame::FrameReader;
+use super::spool_frame::{FRAME_HEADER_BYTES, FrameHeader, FrameReader};
 use crate::error::ConvertError;
 
 /// Read buffer of spool scans and block reads.
@@ -108,12 +108,35 @@ pub fn stored_reader(
     stored: StoredExtent,
     record_bytes: usize,
 ) -> Result<StoredReader<'_>, ConvertError> {
+    let corrupt = |message: &str| {
+        ConvertError::Io(io::Error::new(
+            io::ErrorKind::InvalidData,
+            message.to_owned(),
+        ))
+    };
     if !stored.framed {
+        if stored.skip != 0 {
+            return Err(corrupt("unframed stored extent has a skip"));
+        }
         let len = usize::try_from(stored.len).map_err(|_| ConvertError::SizeOverflow)?;
         let bytes = bytes
             .get(..len)
             .ok_or_else(|| ConvertError::Io(io::Error::from(io::ErrorKind::UnexpectedEof)))?;
         return Ok(StoredReader::Raw(bytes));
+    }
+    // `read_stored` puts the extent inside the first frame; `FrameReader::open` would otherwise
+    // walk on to a later frame for a larger skip.
+    if stored.len == 0 {
+        if stored.skip != 0 {
+            return Err(corrupt("empty stored extent has a skip"));
+        }
+    } else {
+        let header = bytes
+            .first_chunk::<FRAME_HEADER_BYTES>()
+            .ok_or_else(|| ConvertError::Io(io::Error::from(io::ErrorKind::UnexpectedEof)))?;
+        if u64::from(FrameHeader::parse(*header).logical_len) <= stored.skip {
+            return Err(corrupt("stored extent skips past its first frame"));
+        }
     }
     let mut source = bytes;
     let extent = SpoolExtent {
@@ -403,7 +426,10 @@ impl StoredRead for MemSpoolStore {
         extent: SpoolExtent,
         out: &mut Vec<u8>,
     ) -> Result<StoredExtent, ConvertError> {
-        self.reader(id, extent)?.read_to_end(out)?;
+        let before = out.len();
+        self.reader(id, extent)?
+            .read_to_end(out)
+            .inspect_err(|_| out.truncate(before))?;
         Ok(StoredExtent {
             framed: false,
             skip: 0,

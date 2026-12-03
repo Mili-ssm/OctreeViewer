@@ -9,7 +9,7 @@ use crate::pipeline::{
         HybridConfig, HybridSpoolStore,
         tiers::{VecPageTier, VecRamTier},
     },
-    spool_frame::MAX_FRAME_RECORDS,
+    spool_frame::{FRAME_HEADER_BYTES, FrameHeader, INDEX_STRIDE_FRAMES, MAX_FRAME_RECORDS},
 };
 
 const RECORD_BYTES: usize = 13;
@@ -114,6 +114,20 @@ fn extents() -> Vec<(&'static str, SpoolExtent)> {
             },
         ),
         (
+            "ends on a frame boundary",
+            SpoolExtent {
+                offset: 5 * RECORD_BYTES as u64,
+                len: frame - 5 * RECORD_BYTES as u64,
+            },
+        ),
+        (
+            "exactly one frame",
+            SpoolExtent {
+                offset: frame,
+                len: frame,
+            },
+        ),
+        (
             "empty",
             SpoolExtent {
                 offset: 11 * RECORD_BYTES as u64,
@@ -148,13 +162,65 @@ fn via_reader<S: SpoolStore>(store: &S, id: SpoolId, extent: SpoolExtent) -> Vec
     out
 }
 
-fn assert_same_bytes<S: StoredRead>(store: &S, ids: &[u64]) {
+/// `(logical start, logical len, stored len with header)` of every frame of a framed spool,
+/// walked over the stored bytes of the whole spool.
+fn frame_table<S: StoredRead>(store: &S, id: SpoolId) -> Vec<(u64, u64, u64)> {
+    let total = store.len(id).unwrap();
+    let mut bytes = Vec::new();
+    let whole = SpoolExtent {
+        offset: 0,
+        len: total,
+    };
+    store.read_stored(id, whole, &mut bytes).unwrap();
+    let (mut table, mut at, mut logical) = (Vec::new(), 0, 0);
+    while at < bytes.len() {
+        let header: [u8; FRAME_HEADER_BYTES] =
+            bytes[at..at + FRAME_HEADER_BYTES].try_into().unwrap();
+        let header = FrameHeader::parse(header);
+        let stored = (FRAME_HEADER_BYTES + header.stored_len as usize) as u64;
+        table.push((logical, u64::from(header.logical_len), stored));
+        logical += u64::from(header.logical_len);
+        at += stored as usize;
+    }
+    assert_eq!(at, bytes.len());
+    assert_eq!(logical, total);
+    table
+}
+
+/// Stored size of exactly the frames overlapping `extent`; a frame ending on the extent's end
+/// is the last one.
+fn overlapping_stored(table: &[(u64, u64, u64)], extent: SpoolExtent) -> u64 {
+    if extent.len == 0 {
+        return 0;
+    }
+    table
+        .iter()
+        .filter(|&&(start, len, _)| {
+            start < extent.offset + extent.len && start + len > extent.offset
+        })
+        .map(|&(_, _, stored)| stored)
+        .sum()
+}
+
+fn stored_size<S: StoredRead>(store: &S, id: SpoolId, extent: SpoolExtent) -> usize {
+    let mut bytes = Vec::new();
+    store.read_stored(id, extent, &mut bytes).unwrap();
+    bytes.len()
+}
+
+fn assert_same_bytes<S: StoredRead>(store: &S, ids: &[u64], framed: bool) {
     for &id in ids {
+        let table = framed.then(|| frame_table(store, SpoolId(id)));
         for (label, extent) in extents() {
             let (_, decoded) = via_stored(store, SpoolId(id), extent);
             let expected = via_reader(store, SpoolId(id), extent);
             assert_eq!(decoded.len(), expected.len(), "spool {id}: {label}");
             assert!(decoded == expected, "spool {id}: {label}");
+            let appended = stored_size(store, SpoolId(id), extent) as u64;
+            let exact = table
+                .as_deref()
+                .map_or(extent.len, |table| overlapping_stored(table, extent));
+            assert_eq!(appended, exact, "spool {id}: {label}: stored bytes");
         }
     }
 }
@@ -163,7 +229,7 @@ fn assert_same_bytes<S: StoredRead>(store: &S, ids: &[u64]) {
 fn stored_bytes_decode_to_what_the_reader_yields() {
     let mem = MemSpoolStore::new(false);
     spool(&mem, 1, RECORDS);
-    assert_same_bytes(&mem, &[1]);
+    assert_same_bytes(&mem, &[1], false);
 
     let hybrid = hybrid();
     let ids = [1, 2, 3, 4];
@@ -177,7 +243,7 @@ fn stored_bytes_decode_to_what_the_reader_yields() {
         .count();
     assert!(stats.spilled_spools > 0, "{stats:?}");
     assert!(in_ram > 0, "no spool is left in RAM: {stats:?}");
-    assert_same_bytes(&hybrid, &ids);
+    assert_same_bytes(&hybrid, &ids, true);
     assert!(hybrid.stats().page_read_bytes > stats.page_read_bytes);
 }
 
@@ -200,6 +266,8 @@ fn a_raw_spool_is_copied_without_frames() {
             decoded == data[start..start + extent.len as usize],
             "{label}"
         );
+        let appended = stored_size(&hybrid, SpoolId::SOURCE, extent) as u64;
+        assert_eq!(appended, extent.len, "{label}: stored bytes");
     }
 }
 
@@ -307,4 +375,116 @@ fn stored_bytes_that_do_not_hold_the_extent_are_errors() {
         crate::pipeline::spool_frame::ReadAt::read_at(&mut small, 2, &mut [0; 4]).is_err(),
         "a slice read past the end is an error"
     );
+}
+
+#[test]
+fn extents_beyond_the_first_index_entry_decode_correctly() {
+    const FRAMES: usize = 240;
+    let data = records(FRAMES * 100, 4);
+    let load = |store: &Hybrid| {
+        store.create(SpoolId(1), RECORD_BYTES).unwrap();
+        // Each append of less than a full frame closes exactly one frame.
+        for chunk in data.chunks(100 * RECORD_BYTES) {
+            store.append(SpoolId(1), chunk).unwrap();
+        }
+        store.close(SpoolId(1)).unwrap();
+    };
+    let in_ram = hybrid();
+    load(&in_ram);
+    assert!(!in_ram.segment_capacities(SpoolId(1)).is_empty());
+    assert_eq!(in_ram.stats().spilled_spools, 0);
+    let spilled = hybrid();
+    load(&spilled);
+    for id in 2..6 {
+        spool(&spilled, id, RECORDS);
+    }
+    assert!(spilled.stats().spilled_spools > 0);
+
+    for (name, store) in [("ram", &in_ram), ("spilled", &spilled)] {
+        let table = frame_table(store, SpoolId(1));
+        assert_eq!(table.len(), FRAMES, "{name}");
+        assert!(table.len() as u64 > 3 * INDEX_STRIDE_FRAMES, "{name}");
+        let at = |frame: usize, skip: u64, len: u64| SpoolExtent {
+            offset: table[frame].0 + skip,
+            len,
+        };
+        let last = table.len() - 1;
+        let extents = [
+            ("starts in frame 70", at(70, 3 * RECORD_BYTES as u64, 5_000)),
+            ("starts in frame 130", at(130, 0, 250 * RECORD_BYTES as u64)),
+            (
+                "starts in the last frame",
+                at(last, RECORD_BYTES as u64, 99 * RECORD_BYTES as u64),
+            ),
+            (
+                "ends on a boundary",
+                at(128, 0, table[128].1 + table[129].1),
+            ),
+        ];
+        for (label, extent) in extents {
+            let (_, decoded) = via_stored(store, SpoolId(1), extent);
+            let expected = via_reader(store, SpoolId(1), extent);
+            assert!(decoded == expected, "{name}: {label}");
+            let start = extent.offset as usize;
+            assert!(
+                decoded == data[start..start + extent.len as usize],
+                "{name}: {label}"
+            );
+            assert_eq!(
+                stored_size(store, SpoolId(1), extent) as u64,
+                overlapping_stored(&table, extent),
+                "{name}: {label}: stored bytes"
+            );
+        }
+    }
+}
+
+fn two_frames() -> Vec<u8> {
+    let mut out = Vec::new();
+    for salt in [1, 2] {
+        crate::pipeline::spool_frame::encode_frame(&records(10, salt), RECORD_BYTES, &mut out);
+    }
+    out
+}
+
+#[test]
+fn a_skip_beyond_the_first_frame_is_an_error() {
+    let bytes = two_frames();
+    let first = (10 * RECORD_BYTES) as u64;
+    let stored = |skip, len| StoredExtent {
+        framed: true,
+        skip,
+        len,
+    };
+    assert!(
+        stored_reader(
+            &bytes,
+            stored(first - RECORD_BYTES as u64, RECORD_BYTES as u64),
+            RECORD_BYTES
+        )
+        .is_ok()
+    );
+    assert!(stored_reader(&bytes, stored(first + 1, RECORD_BYTES as u64), RECORD_BYTES).is_err());
+    assert!(stored_reader(&bytes, stored(first, RECORD_BYTES as u64), RECORD_BYTES).is_err());
+    assert!(stored_reader(&bytes, stored(1, 0), RECORD_BYTES).is_err());
+    assert!(stored_reader(&bytes, stored(0, 0), RECORD_BYTES).is_ok());
+    let raw = StoredExtent {
+        framed: false,
+        skip: 1,
+        len: 4,
+    };
+    assert!(stored_reader(&[0; 8], raw, RECORD_BYTES).is_err());
+}
+
+#[test]
+fn a_zero_record_size_is_an_error() {
+    let mut frame = Vec::new();
+    frame.extend_from_slice(&0u32.to_le_bytes());
+    frame.extend_from_slice(&(1u32 << 31).to_le_bytes());
+    let stored = StoredExtent {
+        framed: true,
+        skip: 0,
+        len: 1,
+    };
+    assert!(stored_reader(&frame, stored, 0).is_err());
 }

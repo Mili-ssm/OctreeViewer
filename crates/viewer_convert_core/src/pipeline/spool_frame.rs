@@ -260,6 +260,9 @@ pub fn index_start(index: &[(u64, u64)], offset: u64) -> (u64, u64) {
 
 /// The header is untrusted: checked before any length is used to skip or allocate.
 fn validate_header(header: FrameHeader, record_bytes: usize) -> io::Result<()> {
+    if record_bytes == 0 {
+        return Err(invalid("spool record size is zero"));
+    }
     let logical = header.logical_len as usize;
     if !logical.is_multiple_of(record_bytes) || logical / record_bytes > MAX_FRAME_RECORDS {
         return Err(invalid("spool frame length is not a valid record multiple"));
