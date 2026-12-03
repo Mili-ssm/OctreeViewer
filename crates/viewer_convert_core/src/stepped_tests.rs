@@ -255,7 +255,7 @@ fn nothing_is_accepted_after_a_failure() {
     let workers = workers(&conversion);
     let (id, job) = emit(&mut conversion, WIDE);
     let bytes = prepare(&workers[0], &job);
-    conversion.fail(id);
+    conversion.fail(id).unwrap();
     assert_eq!(conversion.cursor(), None);
     assert_protocol(conversion.next_job(WIDE, &mut Vec::new()), DEAD);
     assert_protocol(conversion.worker_context(&mut Vec::new()), DEAD);
@@ -265,6 +265,42 @@ fn nothing_is_accepted_after_a_failure() {
         "step_inline called after an error",
     );
     assert_protocol(conversion.finish(), "finish called after an error");
+}
+
+#[test]
+fn a_failure_of_another_epoch_is_refused() {
+    let store = MemSpoolStore::new(false);
+    let mut conversion = start(&store, 5, &mut |_| true);
+    let (id, _) = emit(&mut conversion, WIDE);
+    assert_protocol(
+        conversion.fail(JobId { epoch: 4, ..id }),
+        "failure of another conversion",
+    );
+    assert_protocol(conversion.next_job(WIDE, &mut Vec::new()), DEAD);
+}
+
+#[test]
+fn a_failure_of_a_job_not_in_flight_is_refused() {
+    let store = MemSpoolStore::new(false);
+    let mut conversion = start(&store, 0, &mut |_| true);
+    let (id, _) = emit(&mut conversion, WIDE);
+    let not_emitted = JobId {
+        index: id.index + 1,
+        ..id
+    };
+    assert_protocol(
+        conversion.fail(not_emitted),
+        "failure of a job not in flight",
+    );
+    assert_protocol(conversion.next_job(WIDE, &mut Vec::new()), DEAD);
+
+    let store = MemSpoolStore::new(false);
+    let mut conversion = start(&store, 0, &mut |_| true);
+    let workers = workers(&conversion);
+    let (id, job) = emit(&mut conversion, WIDE);
+    let bytes = prepare(&workers[0], &job);
+    conversion.apply_result(id, &bytes, &mut |_| true).unwrap();
+    assert_protocol(conversion.fail(id), "failure of a job not in flight");
 }
 
 #[test]

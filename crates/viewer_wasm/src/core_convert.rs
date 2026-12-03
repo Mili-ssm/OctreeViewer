@@ -198,8 +198,18 @@ pub struct WasmCoreConverter {
     epoch: u32,
     /// The conversion of the stepped API, between `plan()` and `finish()`.
     stepped: Option<Stepped>,
-    /// Set by `plan()`: a converter plans once, as `convert()` converts once.
-    planned: bool,
+    /// What this converter was used for: it runs `convert()` or the stepped path, once.
+    run: Run,
+}
+
+/// The first call that claimed a converter; it never goes back to `Unused`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Run {
+    Unused,
+    Converted,
+    Planned,
+    /// `plan()` threw: the conversion does not exist.
+    PlanFailed,
 }
 
 #[expect(
@@ -230,7 +240,7 @@ impl WasmCoreConverter {
             on_progress,
             epoch: epoch(&options)?,
             stepped: None,
-            planned: false,
+            run: Run::Unused,
         })
     }
 
@@ -253,6 +263,12 @@ impl WasmCoreConverter {
     /// holds the `HybridStats` counters). A full output or spill zone throws an `Error` named
     /// `QuotaExceededError`.
     pub fn convert(&mut self) -> Result<JsValue, JsValue> {
+        if self.run != Run::Unused {
+            return Err(JsValue::from_str(
+                "convert() needs a converter that was not used before",
+            ));
+        }
+        self.run = Run::Converted;
         let mut report = progress_reporter(self.on_progress.clone());
         let factory = self.factory();
         let store = new_store(&self.spool_host, self.spool_budget)?;
@@ -270,28 +286,17 @@ impl WasmCoreConverter {
     }
 
     /// Plans the conversion and keeps it for the stepped calls below (the block pool of ADR 0063).
-    /// Throws if the converter already planned.
+    /// Throws if the converter was used before, by `plan()` or `convert()`.
     pub fn plan(&mut self) -> Result<(), JsValue> {
-        if self.planned {
+        if self.run != Run::Unused {
             return Err(JsValue::from_str(
-                "plan() was already called on this converter",
+                "plan() needs a converter that was not used before",
             ));
         }
-        self.planned = true;
-        let mut report = progress_reporter(self.on_progress.clone());
-        let store = new_store(&self.spool_host, self.spool_budget)?;
-        let conversion = SteppedConversion::plan(
-            &self.factory(),
-            store,
-            &NoClock,
-            self.options,
-            OpfsWriter::new(self.geometry.clone())?,
-            OpfsWriter::new(self.attributes.clone())?,
-            self.epoch,
-            &mut report,
-        )
-        .map_err(|error| conversion_error("conversion failed", &error))?;
+        self.run = Run::PlanFailed;
+        let conversion = self.plan_conversion()?;
         self.stepped = Some(conversion);
+        self.run = Run::Planned;
         Ok(())
     }
 
@@ -378,8 +383,9 @@ impl WasmCoreConverter {
     /// A worker failed on job `(epoch, index)`: the conversion is dead and `finish` throws.
     pub fn fail(&mut self, epoch: f64, index: f64) -> Result<(), JsValue> {
         let id = job_id(epoch, index)?;
-        self.live()?.fail(id);
-        Ok(())
+        self.live()?
+            .fail(id)
+            .map_err(|error| conversion_error("worker failure rejected", &error))
     }
 
     /// Flushes and validates the output like `convert()` and returns its summary. Consumes the
@@ -387,7 +393,10 @@ impl WasmCoreConverter {
     pub fn finish(&mut self) -> Result<JsValue, JsValue> {
         let conversion = self.live()?;
         let stats = conversion.store().stats();
-        let conversion = self.stepped.take().expect("live() checked the conversion");
+        let conversion = self
+            .stepped
+            .take()
+            .ok_or_else(|| JsValue::from_str("the conversion is finished"))?;
         let output = conversion
             .finish()
             .map_err(|error| conversion_error("conversion failed", &error))?;
@@ -409,11 +418,28 @@ impl WasmCoreConverter {
         })
     }
 
+    fn plan_conversion(&self) -> Result<Stepped, JsValue> {
+        let mut report = progress_reporter(self.on_progress.clone());
+        let store = new_store(&self.spool_host, self.spool_budget)?;
+        SteppedConversion::plan(
+            &self.factory(),
+            store,
+            &NoClock,
+            self.options,
+            OpfsWriter::new(self.geometry.clone())?,
+            OpfsWriter::new(self.attributes.clone())?,
+            self.epoch,
+            &mut report,
+        )
+        .map_err(|error| conversion_error("conversion failed", &error))
+    }
+
     fn live(&mut self) -> Result<&mut Stepped, JsValue> {
-        let message = if self.planned {
-            "the conversion is finished"
-        } else {
-            "plan() has not been called"
+        let message = match self.run {
+            Run::Unused => "plan() has not been called",
+            Run::Converted => "this converter ran convert(), not the stepped path",
+            Run::Planned => "the conversion is finished",
+            Run::PlanFailed => "plan() failed: there is no conversion",
         };
         self.stepped
             .as_mut()

@@ -372,10 +372,21 @@ impl<S: PlanStore + StoredRead, W: Write + Seek> SteppedConversion<S, W> {
         Ok(())
     }
 
-    /// A worker failed on block `id`: the conversion is dead, every later call but `store` and
-    /// `cursor` is refused.
-    pub fn fail(&mut self, _id: JobId) {
+    /// A worker failed on block `id`. `id` is validated like a result's: it must be a job in flight
+    /// of this conversion. Valid or not, the conversion is dead afterwards: every later call but
+    /// `store` and `cursor` is refused.
+    pub fn fail(&mut self, id: JobId) -> Result<(), ConvertError> {
+        if self.failed {
+            return Err(protocol("pool call after an error"));
+        }
         self.failed = true;
+        if id.epoch != self.epoch {
+            return Err(protocol("failure of another conversion"));
+        }
+        if !(self.cursor..self.emitted).contains(&(id.index as usize)) {
+            return Err(protocol("failure of a job not in flight"));
+        }
+        Ok(())
     }
 }
 

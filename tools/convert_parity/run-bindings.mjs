@@ -126,21 +126,28 @@ function nativeConvert(name, input) {
   return { oct: sha256(readFileSync(output)), attrs: sha256(readFileSync(`${output}attrs`)) };
 }
 
-// Runs one binding conversion; `outputQuota` and `zoneQuota` (bytes) make the fakes write short.
-// Drives the stepped API the way the pool host does, with two block workers in this thread: jobs
-// go out up to the window, and results are delivered in plan order when the cursor asks for them.
+// Drives the stepped API the way the pool host does, with two block workers in this thread: the
+// window is filled first, the issued jobs are prepared in REVERSE order (so results come back out
+// of plan order) and each is delivered only when `cursor()` names it.
+const STEPPED_EPOCH = 7;
 function steppedRun(converter, workerCount = 2) {
   converter.plan();
   const context = converter.workerContext();
   const workers = Array.from({ length: workerCount }, () => new WasmBlockWorker(context));
+  const issued = [];
   const prepared = new Map();
   for (;;) {
     const step = converter.nextJob(workerCount, 64 * 1024 * 1024);
     if (step.kind === "job") {
-      prepared.set(step.index, workers[step.index % workerCount].prepare(step.bytes));
+      if (step.epoch !== STEPPED_EPOCH) throw new Error(`job ${step.index} carries epoch ${step.epoch}`);
+      issued.push(step);
     } else if (step.kind === "wait") {
+      for (const job of issued.splice(0).reverse()) {
+        prepared.set(job.index, workers[job.index % workerCount].prepare(job.bytes));
+      }
       let delivered = 0;
       for (let at = converter.cursor(); at && prepared.has(at.index); at = converter.cursor()) {
+        if (at.epoch !== STEPPED_EPOCH) throw new Error(`cursor carries epoch ${at.epoch}`);
         converter.applyResult(at.epoch, at.index, prepared.get(at.index));
         prepared.delete(at.index);
         delivered += 1;
@@ -154,7 +161,16 @@ function steppedRun(converter, workerCount = 2) {
   return converter.finish();
 }
 
-function bindingConvert(name, input, { outputQuota = Infinity, zoneQuota = Infinity, removed = {}, stepped = false } = {}) {
+// Prepares and writes every block on the converter's own instance.
+function inlineRun(converter) {
+  converter.plan();
+  while (converter.stepInline() === "job");
+  return converter.finish();
+}
+
+// Runs one binding conversion with `drive(converter)` (default `convert()`); `outputQuota` and
+// `zoneQuota` (bytes) make the fakes write short.
+function bindingConvert(name, input, { outputQuota = Infinity, zoneQuota = Infinity, removed = {}, drive = (converter) => converter.convert() } = {}) {
   const paths = [`${name}.oct`, `${name}.octattrs`].map((file) => join(workDir, file));
   const handles = [
     openFsSyncHandle(paths[0], { quotaBytes: outputQuota }),
@@ -173,12 +189,13 @@ function bindingConvert(name, input, { outputQuota = Infinity, zoneQuota = Infin
       {
         maxError: 0.01,
         spoolBudgetBytes: SPOOL_BUDGET_BYTES,
+        epoch: STEPPED_EPOCH,
         ...removed,
       },
       undefined,
       createSpoolHost({ zones }),
     );
-    const summary = stepped ? steppedRun(converter) : converter.convert();
+    const summary = drive(converter);
     return { summary, oct: sha256(readFileSync(paths[0])), attrs: sha256(readFileSync(paths[1])) };
   } finally {
     converter?.free();
@@ -201,15 +218,19 @@ for (const { name, input } of cases) {
   const native = nativeConvert(name, input);
   const { summary, oct, attrs } = bindingConvert(name, input);
   const problems = [];
-  {
-    const pool = bindingConvert(`${name}-stepped`, input, { stepped: true });
-    if (pool.oct !== native.oct) problems.push("stepped oct differs");
-    if (pool.attrs !== native.attrs) problems.push("stepped octattrs differs");
+  for (const [label, drive] of [["stepped", steppedRun], ["inline", inlineRun]]) {
+    const pool = bindingConvert(`${name}-${label}`, input, { drive });
+    if (pool.oct !== native.oct) problems.push(`${label} oct differs`);
+    if (pool.attrs !== native.attrs) problems.push(`${label} octattrs differs`);
     if (pool.summary.blockCount !== summary.blockCount || pool.summary.pointCount !== summary.pointCount) {
-      problems.push("stepped summary differs");
+      problems.push(`${label} summary differs`);
     }
-    if (!(pool.summary.spool.spilledBytes > 0) || pool.summary.spool.livePayloadBytes !== 0) {
-      problems.push("stepped spool stats are off");
+    for (const [field, value] of Object.entries(summary.spool)) {
+      // The pool reads the spools in reverse job order, so its page re-reads differ (inline matches).
+      if (label === "stepped" && field === "pageReadBytes") continue;
+      if (pool.summary.spool[field] !== value) {
+        problems.push(`${label} spool.${field} ${pool.summary.spool[field]} != ${value}`);
+      }
     }
   }
   if (oct !== native.oct) problems.push("oct differs");
@@ -247,6 +268,7 @@ for (const { name, input } of cases) {
   report(early.every(([, message]) => message && message !== "trapped"), `stepped calls before plan() are thrown (${early.map(([m]) => m).join(", ")})`);
   converter.plan();
   report(refuses(() => converter.plan()) !== "", "plan() twice is thrown");
+  report(refuses(() => converter.convert()) !== "", "convert() after plan() is thrown");
   const bad = [[-1, 1024], [NaN, 1024], [1.5, 1024], [2 ** 40, 1024], [1, -1], [1, NaN], [1, 2.5], [1, Infinity]];
   const bads = bad.map(([a, b]) => refuses(() => converter.nextJob(a, b)));
   report(bads.every((message) => message && message !== "trapped"), "nextJob refuses negative, NaN, fractional and out-of-range windows");
@@ -274,6 +296,61 @@ for (const { name, input } of cases) {
   converter.free();
   closeSync(fd);
   for (const handle of [...handles, ...zones]) handle.close();
+}
+
+// One converter runs `convert()` or the stepped path, once, and the stepped state says what
+// happened: a failed plan() leaves no conversion, and a worker failure kills the conversion.
+{
+  const refusal = (call) => {
+    try {
+      call();
+    } catch (error) {
+      return error instanceof WebAssembly.RuntimeError ? "trapped" : String(error?.message ?? error);
+    }
+    return "";
+  };
+  const thrown = (message) => message !== "" && message !== "trapped";
+  const drive = (name, options, body) => bindingConvert(name, small, { ...options, drive: (converter) => (body(converter), {}) });
+  drive("state-convert-first", {}, (converter) => {
+    converter.convert();
+    report(thrown(refusal(() => converter.plan())), "plan() after convert() is thrown");
+    report(thrown(refusal(() => converter.convert())), "convert() twice is thrown");
+    report(thrown(refusal(() => converter.nextJob(1, 1024))), "stepped calls after convert() are thrown");
+  });
+  drive("state-failed-plan", { zoneQuota: 256 * 1024 }, (converter) => {
+    const first = refusal(() => converter.plan());
+    report(thrown(first), `plan() on a full zone throws (${first.slice(0, 50)})`);
+    report(thrown(refusal(() => converter.plan())), "plan() after a failed plan() is thrown");
+    const later = refusal(() => converter.nextJob(1, 1024));
+    report(later.includes("plan() failed"), `a call after a failed plan() says the plan failed (${later})`);
+    report(thrown(refusal(() => converter.convert())), "convert() after a failed plan() is thrown");
+  });
+  drive("state-fail", {}, (converter) => {
+    converter.plan();
+    const job = converter.nextJob(2, 64 * 1024 * 1024);
+    report(job.kind === "job" && job.epoch === STEPPED_EPOCH, `the job carries the configured epoch ${STEPPED_EPOCH}`);
+    converter.fail(job.epoch, job.index);
+    const dead = [
+      ["nextJob", () => converter.nextJob(2, 64 * 1024 * 1024)],
+      ["applyResult", () => converter.applyResult(job.epoch, job.index, new Uint8Array(4))],
+      ["stepInline", () => converter.stepInline()],
+      ["finish", () => converter.finish()],
+    ];
+    report(dead.every(([, call]) => thrown(refusal(call))), "after fail() nextJob, applyResult, stepInline and finish are thrown");
+  });
+  const rejected = [
+    ["another epoch", (job) => [job.epoch + 1, job.index]],
+    ["a job not in flight", (job) => [job.epoch, job.index + 1]],
+  ];
+  for (const [label, ids] of rejected) {
+    drive(`state-fail-${label.replaceAll(" ", "-")}`, {}, (converter) => {
+      converter.plan();
+      const job = converter.nextJob(2, 64 * 1024 * 1024);
+      const message = refusal(() => converter.fail(...ids(job)));
+      report(thrown(message) && message.includes("failure of"), `fail() for ${label} is thrown (${message.slice(0, 80)})`);
+      report(thrown(refusal(() => converter.nextJob(2, 64 * 1024 * 1024))), `the conversion is dead after fail() for ${label}`);
+    });
+  }
 }
 
 // V8 fixes the format, row order, points per block and divisions, and `attrCodec` was removed
